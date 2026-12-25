@@ -35,8 +35,27 @@ def create_access_token(user_id: str, email: str, is_eval: bool = False) -> str:
         "sub": user_id,
         "email": email,
         "eval": is_eval,
+        "typ": "access",
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def create_permanent_mcp_token(user_id: str, email: str, is_eval: bool = False) -> str:
+    """
+    Issues a non-expiring Personal Access Token specifically for long-lived MCP
+    clients (Claude Desktop, Cursor, Gemini CLI). Still validated against the live
+    Users table on every request so deleting/resetting the user revokes access.
+    """
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "eval": is_eval,
+        "typ": "mcp_pat",
+        "iat": int(now.timestamp()),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
@@ -44,7 +63,13 @@ def create_access_token(user_id: str, email: str, is_eval: bool = False) -> str:
 def decode_access_token(token: str) -> dict:
     settings = get_settings()
     try:
-        return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        # Allow permanent MCP PATs (no `exp` claim), while still strictly enforcing `exp` whenever present
+        return jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=[settings.jwt_algorithm],
+            options={"verify_exp": True},
+        )
     except jwt.ExpiredSignatureError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

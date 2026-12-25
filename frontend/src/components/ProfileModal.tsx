@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Check, Copy, LogOut, ShieldCheck, User, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
+import { apiFetch } from "../lib/api";
 import { ALL_ALLERGENS, ALL_CITIES } from "../lib/cuisineArt";
 
 export const ProfileModal: React.FC = () => {
@@ -30,6 +31,8 @@ export const ProfileModal: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [permToken, setPermToken] = useState<string | null>(null);
+  const [permBusy, setPermBusy] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -99,11 +102,26 @@ export const ProfileModal: React.FC = () => {
     }
   };
 
-  const copyToken = () => {
-    if (!token) return;
-    navigator.clipboard.writeText(token);
+  const copyToken = (val?: string | null) => {
+    const target = val ?? token;
+    if (!target) return;
+    navigator.clipboard.writeText(target);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const generatePermanentToken = async () => {
+    setPermBusy(true);
+    try {
+      const res = await apiFetch<{ token: string }>("/api/auth/mcp-token", { method: "POST" });
+      setPermToken(res.token);
+      copyToken(res.token);
+      showToast("Permanent MCP token generated & copied! (Never expires)", "ok");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not generate token", "error");
+    } finally {
+      setPermBusy(false);
+    }
   };
 
   return (
@@ -352,19 +370,33 @@ export const ProfileModal: React.FC = () => {
 
             {/* MCP Bearer Token helper */}
             {token && (
-              <div className="p-3 rounded-xl bg-gray-50 border border-gray-200">
-                <div className="flex items-center justify-between text-[11px] font-bold text-gray-600 mb-1">
-                  <span>MCP Bearer Token (for Claude / Cursor / Inspector)</span>
+              <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-gray-600">
+                  <span>MCP Bearer Token (Claude / Cursor / Gemini CLI)</span>
                   <button
                     type="button"
-                    onClick={copyToken}
+                    onClick={() => copyToken(permToken ?? token)}
                     className="inline-flex items-center gap-1 text-[#FC8019] hover:underline"
                   >
                     {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                     {copied ? "Copied!" : "Copy"}
                   </button>
                 </div>
-                <div className="font-mono text-[10px] text-gray-500 truncate">{token}</div>
+                <div className="font-mono text-[10px] text-gray-500 truncate">
+                  {permToken ?? token}
+                </div>
+                <button
+                  type="button"
+                  onClick={generatePermanentToken}
+                  disabled={permBusy}
+                  className="w-full py-1.5 rounded-lg bg-[#02060C] text-white text-[11px] font-bold hover:bg-gray-800 transition"
+                >
+                  {permBusy
+                    ? "Generating..."
+                    : permToken
+                      ? "✓ Permanent Token Active (Never Expires)"
+                      : "Generate Permanent MCP Token (Never Expires)"}
+                </button>
               </div>
             )}
 

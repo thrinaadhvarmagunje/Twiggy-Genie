@@ -91,7 +91,8 @@ export const GeniePage: React.FC = () => {
   const [streaming, setStreaming] = useState(false);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [voiceEnabled, setVoiceEnabled] = useState(false);
-  const [voiceLang, setVoiceLang] = useState<"en-IN" | "hi-IN" | "te-IN">("en-IN");
+  const [voiceLang, setVoiceLang] = useState<"auto" | "en-IN" | "hi-IN" | "te-IN">("auto");
+  const [detectedLangBadge, setDetectedLangBadge] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [latestOrder, setLatestOrder] = useState<Order | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -111,12 +112,18 @@ export const GeniePage: React.FC = () => {
     }
   }, [searchParams, user]);
 
-  const speakText = (text: string) => {
+  const langToBcp47 = (detected?: string): string => {
+    if (detected === "telugu" || detected === "tenglish") return "te-IN";
+    if (detected === "hindi" || detected === "hinglish") return "hi-IN";
+    return "en-IN";
+  };
+
+  const speakText = (text: string, detected?: string) => {
     if (!voiceEnabled || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
     const clean = text.replace(/[*_`#]/g, "");
     const utter = new SpeechSynthesisUtterance(clean);
-    utter.lang = "en-IN";
+    utter.lang = voiceLang === "auto" ? langToBcp47(detected) : voiceLang;
     window.speechSynthesis.speak(utter);
   };
 
@@ -136,7 +143,8 @@ export const GeniePage: React.FC = () => {
       return;
     }
     const rec = new SR();
-    rec.lang = voiceLang;
+    // Auto mode uses en-IN which handles English + Romanized Hinglish/Tenglish smoothly on Chrome
+    rec.lang = voiceLang === "auto" ? "en-IN" : voiceLang;
     rec.interimResults = false;
     rec.onresult = (ev) => {
       const transcript = ev.results?.[0]?.[0]?.transcript || "";
@@ -245,7 +253,8 @@ export const GeniePage: React.FC = () => {
                       : m,
                   ),
                 );
-                if (data.reply) speakText(data.reply);
+                if (data.detected_language) setDetectedLangBadge(data.detected_language);
+                if (data.reply) speakText(data.reply, data.detected_language);
               }
             } catch {
               // ignore chunk JSON error
@@ -322,14 +331,20 @@ export const GeniePage: React.FC = () => {
               </button>
               <select
                 value={voiceLang}
-                onChange={(e) => setVoiceLang(e.target.value as "en-IN" | "hi-IN" | "te-IN")}
+                onChange={(e) => setVoiceLang(e.target.value as "auto" | "en-IN" | "hi-IN" | "te-IN")}
                 className="px-2 py-1.5 rounded-xl text-xs font-bold border border-gray-200 bg-white text-gray-600"
-                title="Voice recognition language"
+                title="Voice recognition language (Auto detects mixed English/Hindi/Telugu)"
               >
+                <option value="auto">Auto Mix</option>
                 <option value="en-IN">EN-IN</option>
                 <option value="hi-IN">Hindi</option>
                 <option value="te-IN">Telugu</option>
               </select>
+              {detectedLangBadge && (
+                <span className="px-2 py-1 rounded-full bg-orange-50 text-[#FC8019] text-[10px] font-extrabold uppercase border border-orange-200">
+                  {detectedLangBadge}
+                </span>
+              )}
               <button
                 onClick={() => setVoiceEnabled((v) => !v)}
                 title="Toggle voice replies (TTS)"

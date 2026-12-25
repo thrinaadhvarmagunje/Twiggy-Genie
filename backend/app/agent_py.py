@@ -67,6 +67,42 @@ class ToolTraceItem:
         }
 
 
+def detect_language(text: str) -> str:
+    """
+    Automatic language detection including mixed languages:
+    returns 'telugu' | 'tenglish' | 'hindi' | 'hinglish' | 'english'
+    """
+    if not text:
+        return "english"
+    # Script-based detection (instant & exact)
+    if re.search(r"[\u0C00-\u0C7F]", text):
+        return "telugu"
+    if re.search(r"[\u0900-\u097F]", text):
+        return "hindi"
+
+    low = text.lower()
+    tenglish_words = {
+        "kavali", "cheyi", "cheyyi", "naku", "naaku", "oka", "rendu", "moodu",
+        "nalugu", "chupinchu", "edaina", "ekkadiki", "vachindhi", "vachindi",
+        "pettu", "pettandi", "entha", "tiffin", "bhojanam", "kaaram", "undhi",
+        "idhi", "adhi", "manaki", "sari", "avunu", "vaddu", "ledu",
+    }
+    hinglish_words = {
+        "mujhe", "kuch", "teekha", "chahiye", "karo", "batao", "kitna", "mera",
+        "andar", "yaar", "bhaiya", "haan", "nahi", "jaldi", "khana", "bhejo",
+        "sasta", "achha", "accha", "dekh", "dikha", "kaisa", "hai", "do", "ek",
+        "paanch", "das",
+    }
+    tokens = set(re.findall(r"[a-z]+", low))
+    te_hits = len(tokens.intersection(tenglish_words))
+    hi_hits = len(tokens.intersection(hinglish_words))
+    if te_hits > 0 and te_hits >= hi_hits:
+        return "tenglish"
+    if hi_hits > 0:
+        return "hinglish"
+    return "english"
+
+
 @dataclass
 class AgentTurnResult:
     reply: str
@@ -75,6 +111,7 @@ class AgentTurnResult:
     preview: Optional[Dict[str, Any]] = None
     order: Optional[Dict[str, Any]] = None
     price_comparison: Optional[Dict[str, Any]] = None
+    detected_language: str = "english"
     asked_clarifying_question: bool = False
     refused_unsafe_request: bool = False
     high_value_prompt: bool = False
@@ -212,9 +249,9 @@ def _extract_quantity(text: str) -> int:
 def _detect_cuisine(text: str) -> Optional[str]:
     low = text.lower()
     mapping = {
-        "South Indian": ["south indian", "dosa", "idli", "vada", "upma", "uttapam", "sambar"],
+        "South Indian": ["south indian", "dosa", "idli", "vada", "upma", "uttapam", "sambar", "tiffin"],
         "North Indian": ["north indian", "paneer", "naan", "dal", "roti", "butter chicken", "tikka", "punjabi"],
-        "Biryani": ["biryani", "pulao", "hyderabadi"],
+        "Biryani": ["biryani", "pulao", "hyderabadi", "bhojanam"],
         "Chinese": ["chinese", "noodles", "fried rice", "manchurian", "momos", "hakka", "schezwan"],
         "Desserts": ["dessert", "sweet", "ice cream", "cake", "gulab jamun", "halwa", "brownie", "payasam"],
         "Street Food": ["street food", "chaat", "pani puri", "samosa", "pav bhaji", "vada pav", "bhel"],
@@ -910,8 +947,10 @@ async def _run_openai_compat_llm(
         {"type": "function", "function": {"name": "cancel_order", "description": "Cancel an order by id (only PLACED or ACCEPTED).", "parameters": {"type": "object", "properties": {"order_id": {"type": "string"}, "reason": {"type": "string"}}, "required": ["order_id"]}}},
     ]
 
+    detected_lang = detect_language(user_text)
     sys_prompt = (
-        f"You are Twiggy Genie, a helpful Indian food-ordering AI assistant supporting English, Hinglish, and Telugu-English.\n"
+        f"You are Twiggy Genie, a helpful Indian food-ordering AI assistant.\n"
+        f"AUTO LANGUAGE DETECTION: Detected user language style = '{detected_lang}'. Seamlessly understand and reply in the exact same language or code-mixed style (English, Hinglish, Tenglish, Telugu, Hindi) the user uses.\n"
         f"User profile: city={user.city}, diet={user.diet}, blocked_allergens={user.allergens}, default_budget=₹{user.default_budget}, saved_address='{user.address_text}'.\n"
         "STRICT RULES:\n"
         "1. LIVE LOCATION: If the user shares GPS coords or a city, call update_location first (or pass lat/lng to compare_dish_prices and search_restaurants).\n"
@@ -986,12 +1025,16 @@ async def run_genie_turn(
     db: Session,
     user: User,
 ) -> AgentTurnResult:
+    detected_lang = detect_language(user_text)
     traces: List[ToolTraceItem] = []
     llm_result = await _run_openai_compat_llm(user_text, history, db, user, traces)
     if llm_result is not None:
+        llm_result.detected_language = detected_lang
         return llm_result
     traces.clear()
-    return _run_deterministic_agent(user_text, history, db, user, traces)
+    det = _run_deterministic_agent(user_text, history, db, user, traces)
+    det.detected_language = detected_lang
+    return det
 
 
 async def stream_genie_sse(result: AgentTurnResult) -> AsyncGenerator[str, None]:
@@ -1017,6 +1060,7 @@ async def stream_genie_sse(result: AgentTurnResult) -> AsyncGenerator[str, None]
         "preview": result.preview,
         "order": result.order,
         "price_comparison": result.price_comparison,
+        "detected_language": result.detected_language,
         "model_used": result.model_used,
         "latency_ms": result.latency_ms,
         "high_value_prompt": result.high_value_prompt,

@@ -77,3 +77,36 @@ def test_eval_token_contract(client):
     prof = client.get("/api/profile", headers={"Authorization": f"Bearer {data['token']}"})
     assert prof.status_code == 200
     assert prof.json()["diet"] == "jain"
+
+
+def test_permanent_mcp_token_and_auto_language_detection(client, eval_token):
+    from app.agent_py import detect_language
+    from app.security import decode_access_token
+
+    token, _ = eval_token(diet="veg", allergens=[], city="Hyderabad", budget=500)
+    res = client.post("/api/auth/mcp-token", headers={"Authorization": f"Bearer {token}"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["expires_in"] == "never"
+    pat = body["token"]
+
+    claims = decode_access_token(pat)
+    assert claims["typ"] == "mcp_pat"
+    assert "exp" not in claims
+
+    # Works seamlessly on /api/profile & /mcp
+    prof = client.get("/api/profile", headers={"Authorization": f"Bearer {pat}"})
+    assert prof.status_code == 200
+    mcp = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        headers={"Authorization": f"Bearer {pat}", "Accept": "application/json, text/event-stream"},
+    )
+    assert mcp.status_code == 200
+
+    # Mixed-language detection
+    assert detect_language("order spicy biryani under 300") == "english"
+    assert detect_language("yaar kuch teekha veg order karo 300 ke andar") == "hinglish"
+    assert detect_language("naku rendu masala dosa order cheyi") == "tenglish"
+    assert detect_language("నాకు బిర్యానీ కావాలి") == "telugu"
+    assert detect_language("मुझे पनीर बिरयानी चाहिए") == "hindi"

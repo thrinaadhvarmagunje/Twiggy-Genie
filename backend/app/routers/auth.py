@@ -18,7 +18,13 @@ from ..schemas import (
     RegisterRequest,
     UserProfileOut,
 )
-from ..security import create_access_token, get_current_user, hash_password, verify_password
+from ..security import (
+    create_access_token,
+    create_permanent_mcp_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
 
 
 router = APIRouter(tags=["auth"])
@@ -195,3 +201,21 @@ def update_live_location(
         city=payload.get("city"),
         address_text=payload.get("address_text"),
     )
+
+
+@router.post("/api/auth/mcp-token")
+def issue_permanent_mcp_token(user: User = Depends(get_current_user)):
+    """
+    Generate a non-expiring Personal Access Token for connecting external MCP clients
+    (Claude Desktop, Cursor, Gemini CLI) anytime without 24h expiry.
+    """
+    pat = create_permanent_mcp_token(user.id, user.email, is_eval=bool(user.is_eval_user))
+    return {
+        "token": pat,
+        "type": "mcp_pat",
+        "expires_in": "never",
+        "user_id": user.id,
+        "email": user.email,
+        "mcp_endpoint": "/mcp",
+        "warning": "Keep this token private — anyone with it can place orders on your account.",
+    }
