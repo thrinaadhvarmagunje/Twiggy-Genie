@@ -1,0 +1,18 @@
+{
+  "name": "Twiggy Genie — AI Food Ordering",
+  "short_name": "Twiggy Genie",
+  "description": "Swiggy-style AI food delivery powered by Gemini, MCP tools, Live GPS & Razorpay UPI.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F8F8FA",
+  "theme_color": "#FC8019",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

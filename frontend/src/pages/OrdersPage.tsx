@@ -25,7 +25,7 @@ export const OrdersPage: React.FC = () => {
   }, [user]);
 
   return (
-    <div className="min-h-screen bg-[#F8F8FA] pb-20">
+    <div className="min-h-screen bg-[#F8F8FA] pb-24 md:pb-20">
       <Navbar />
 
       <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-8 space-y-6">

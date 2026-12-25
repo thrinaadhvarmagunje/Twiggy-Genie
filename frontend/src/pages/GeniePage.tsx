@@ -289,12 +289,12 @@ export const GeniePage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F8FA] flex flex-col">
+    <div className="min-h-[100dvh] bg-[#F8F8FA] flex flex-col pb-16 md:pb-0">
       <Navbar />
 
-      <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="flex-1 max-w-7xl w-full mx-auto px-2 sm:px-6 py-2 sm:py-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
         {/* LEFT: Streaming Genie Chat */}
-        <section className="lg:col-span-8 bg-white rounded-3xl shadow-card border border-gray-100 flex flex-col h-[calc(100vh-130px)] min-h-[540px] overflow-hidden">
+        <section className="lg:col-span-8 bg-white rounded-2xl sm:rounded-3xl shadow-card border border-gray-100 flex flex-col h-[calc(100dvh-146px)] md:h-[calc(100vh-130px)] min-h-[420px] overflow-hidden">
           {/* Chat Header */}
           <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-orange-50/70 to-white">
             <div className="flex items-center gap-3">
@@ -560,45 +560,45 @@ export const GeniePage: React.FC = () => {
             ))}
           </div>
 
-          {/* Input Bar with Voice Mic */}
+          {/* Input Bar with Voice Mic (large 44px mobile touch targets & no iOS zoom) */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               sendMessage();
             }}
-            className="p-4 border-t border-gray-100 bg-white flex items-center gap-2"
+            className="p-3 sm:p-4 border-t border-gray-100 bg-white flex items-center gap-2"
           >
             <button
               type="button"
               onClick={toggleVoiceInput}
               title="Voice Ordering (Speech-to-Text)"
-              className={`p-3 rounded-xl border transition shrink-0 ${
+              className={`w-11 h-11 flex items-center justify-center rounded-xl border transition shrink-0 active:scale-95 ${
                 listening
                   ? "bg-red-600 text-white border-red-600 animate-pulse"
                   : "bg-gray-100 text-gray-700 border-gray-200 hover:bg-orange-50 hover:text-[#FC8019]"
               }`}
             >
-              {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              {listening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
             </button>
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder='Try "make it two", "swap paneer for less spicy", or speak...'
-              className="flex-1 px-4 py-3 rounded-xl bg-gray-100 text-sm font-medium focus:bg-white focus:border-[#FC8019] border border-transparent focus:outline-none"
+              placeholder='Ask in EN, Hindi, Telugu...'
+              className="flex-1 min-w-0 px-3.5 py-3 rounded-xl bg-gray-100 text-base sm:text-sm font-medium focus:bg-white focus:border-[#FC8019] border border-transparent focus:outline-none"
             />
             <button
               type="submit"
               disabled={streaming || !input.trim()}
-              className="p-3 rounded-xl bg-[#FC8019] hover:bg-[#E06600] text-white disabled:opacity-50 transition shrink-0 shadow"
+              className="w-11 h-11 flex items-center justify-center rounded-xl bg-[#FC8019] hover:bg-[#E06600] text-white disabled:opacity-50 transition shrink-0 shadow active:scale-95"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-5 h-5" />
             </button>
           </form>
         </section>
 
-        {/* RIGHT: Live Cart Panel + Active Tracker */}
-        <aside className="lg:col-span-4 space-y-5">
+        {/* RIGHT: Live Cart Panel + Active Tracker (desktop sidebar; mobile uses bottom Cart tab!) */}
+        <aside className="hidden lg:block lg:col-span-4 space-y-5">
           <div className="bg-white rounded-3xl shadow-card border border-gray-100 p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-extrabold text-base text-[#02060C] flex items-center gap-2">

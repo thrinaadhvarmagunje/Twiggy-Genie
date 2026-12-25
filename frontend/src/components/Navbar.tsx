@@ -32,8 +32,8 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-gray-100 shadow-nav">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-gray-100 shadow-nav pt-safe">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-3 sm:gap-4">
         {/* Brand + City Selector */}
         <div className="flex items-center gap-5 min-w-0">
           <Link to="/" className="flex items-center gap-2.5 shrink-0 group">
@@ -131,11 +131,29 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
           />
         </form>
 
-        {/* Right Nav Actions */}
+        {/* Right Nav Actions (compact on mobile since MobileBottomNav handles tabs!) */}
         <nav className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {/* Mobile quick Live GPS pill */}
+          <button
+            onClick={async () => {
+              const err = await enableLiveLocation();
+              if (err) showToast(err, "warn");
+              else showToast("Live GPS updated!", "ok");
+            }}
+            disabled={gpsLoading}
+            className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border transition ${
+              liveCoords
+                ? "bg-emerald-50 text-[#1BA672] border-emerald-200"
+                : "bg-orange-50 text-[#FC8019] border-orange-200"
+            }`}
+          >
+            <LocateFixed className={`w-3.5 h-3.5 ${gpsLoading ? "animate-spin" : ""}`} />
+            <span>{liveCoords ? city : gpsLoading ? "..." : city}</span>
+          </button>
+
           <Link
             to="/genie"
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition ${
+            className={`hidden md:flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition ${
               location.pathname === "/genie"
                 ? "bg-[#FC8019] text-white shadow-float"
                 : "bg-gradient-to-r from-[#FC8019] to-[#FF6B00] text-white hover:shadow-float"
@@ -147,7 +165,7 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
 
           <Link
             to="/orders"
-            className={`hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold transition ${
+            className={`hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold transition ${
               location.pathname === "/orders"
                 ? "bg-orange-50 text-[#FC8019]"
                 : "text-gray-700 hover:bg-gray-100"
@@ -159,7 +177,7 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
 
           <button
             onClick={openAuthModal}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 transition"
+            className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 transition"
           >
             <User className="w-4 h-4" />
             <span className="hidden md:inline max-w-[110px] truncate">
@@ -169,7 +187,7 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
 
           <button
             onClick={() => setCartOpen(true)}
-            className="relative flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold text-[#02060C] hover:bg-orange-50 border border-gray-200 transition"
+            className="relative flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-bold text-[#02060C] hover:bg-orange-50 border border-gray-200 transition"
           >
             <ShoppingBag className="w-4 h-4 text-[#1BA672]" />
             <span className="hidden sm:inline">Cart</span>
@@ -181,6 +199,25 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
           </button>
         </nav>
       </div>
+
+      {/* Mobile Search Bar (shown on phone home page below header) */}
+      {location.pathname === "/" && onSearch && (
+        <div className="lg:hidden px-4 pb-3">
+          <form onSubmit={handleSearchSubmit} className="relative flex items-center">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                onSearch(e.target.value);
+              }}
+              placeholder="Search biryani, dosa, restaurants..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-gray-100 text-base sm:text-sm font-medium focus:bg-white focus:border-[#FC8019] border border-transparent focus:outline-none"
+            />
+          </form>
+        </div>
+      )}
     </header>
   );
 };

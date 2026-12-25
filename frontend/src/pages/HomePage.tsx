@@ -108,10 +108,10 @@ export const HomePage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F8FA] pb-20">
+    <div className="min-h-screen bg-[#F8F8FA] pb-24 md:pb-20">
       <Navbar onSearch={setQuery} />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 space-y-6 sm:space-y-8">
         {/* Swiggy x Genie AI Hero Banner */}
         <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#FC8019] via-[#F26B0F] to-[#D94E00] p-6 sm:p-9 text-white shadow-xl">
           <div className="absolute -right-10 -top-10 w-64 h-64 rounded-full bg-white/10 blur-2xl pointer-events-none" />
@@ -140,7 +140,7 @@ export const HomePage: React.FC = () => {
                 value={geniePrompt}
                 onChange={(e) => setGeniePrompt(e.target.value)}
                 placeholder='e.g. "Spicy veg under ₹300 in 30 mins, no peanuts"'
-                className="flex-1 px-4 py-3.5 rounded-2xl bg-white text-[#02060C] placeholder:text-gray-400 text-sm font-semibold shadow-lg focus:outline-none focus:ring-2 focus:ring-amber-300"
+                className="flex-1 px-4 py-3.5 rounded-2xl bg-white text-[#02060C] placeholder:text-gray-400 text-base sm:text-sm font-semibold shadow-lg focus:outline-none focus:ring-2 focus:ring-amber-300"
               />
               <button
                 type="submit"

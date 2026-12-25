@@ -214,12 +214,12 @@ export const RestaurantPage: React.FC = () => {
         </section>
       </main>
 
-      {/* Swiggy-style floating bottom cart bar */}
+      {/* Swiggy-style floating bottom cart bar (lifted above MobileBottomNav on phones) */}
       {cart && cart.item_count > 0 && (
-        <div className="fixed bottom-4 inset-x-4 max-w-3xl mx-auto z-30">
+        <div className="fixed bottom-20 md:bottom-4 inset-x-4 max-w-3xl mx-auto z-30">
           <button
             onClick={() => setCartOpen(true)}
-            className="w-full py-4 px-6 rounded-2xl bg-[#1BA672] text-white shadow-2xl flex items-center justify-between font-extrabold text-sm hover:bg-[#158A5E] transition"
+            className="w-full py-3.5 px-5 rounded-2xl bg-[#1BA672] text-white shadow-2xl flex items-center justify-between font-extrabold text-sm hover:bg-[#158A5E] transition"
           >
             <span>
               {cart.item_count} item{cart.item_count === 1 ? "" : "s"} | ₹{cart.total}

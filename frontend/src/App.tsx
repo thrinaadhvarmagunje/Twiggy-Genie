@@ -2,6 +2,7 @@ import React from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { CartDrawer } from "./components/CartDrawer";
 import { CheckoutModal } from "./components/CheckoutModal";
+import { MobileBottomNav } from "./components/MobileBottomNav";
 import { ProfileModal } from "./components/ProfileModal";
 import { AuthProvider } from "./context/AuthContext";
 import { CartProvider } from "./context/CartContext";
@@ -23,6 +24,7 @@ export function App() {
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/group/:code" element={<GroupOrderPage />} />
           </Routes>
+          <MobileBottomNav />
           <CartDrawer />
           <CheckoutModal />
           <ProfileModal />
