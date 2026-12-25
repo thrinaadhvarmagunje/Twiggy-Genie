@@ -71,3 +71,62 @@ def test_group_order_shared_link_and_guardrail_check(client, eval_token):
     assert loaded.status_code == 200
     assert loaded.json()["cart"]["item_count"] == 1
     assert len(loaded.json()["skipped_by_guardrails"]) == 1
+
+
+def test_partner_register_restaurant_add_dish_and_accept_order(client, eval_token):
+    # 1. Partner registers a new restaurant in Hyderabad
+    reg = client.post(
+        "/api/partner/restaurants",
+        json={
+            "name": "Bawarchi Live Kitchen",
+            "city": "Hyderabad",
+            "cuisine": "Biryani",
+            "lat": 17.386,
+            "lng": 78.485,
+            "price_band": 2,
+        },
+    )
+    assert reg.status_code == 200
+    rest_id = reg.json()["id"]
+    assert rest_id.startswith("R")
+
+    # 2. Partner adds a veg dish to that restaurant
+    dish_res = client.post(
+        f"/api/partner/restaurants/{rest_id}/dishes",
+        json={
+            "name": "Live Special Veg Biryani",
+            "veg_type": "veg",
+            "jain_friendly": True,
+            "spice_level": 3,
+            "price": 240,
+            "prep_minutes": 14,
+            "allergens": [],
+        },
+    )
+    assert dish_res.status_code == 200
+    dish_id = dish_res.json()["id"]
+
+    # 3. Customer orders from that newly registered restaurant
+    token, _ = eval_token(diet="veg", allergens=[], city="Hyderabad", budget=500)
+    h = {"Authorization": f"Bearer {token}"}
+    assert client.post("/api/cart/items", json={"dish_id": dish_id, "quantity": 1}, headers=h).status_code == 200
+    conf_id = client.post("/api/orders/preview", json={}, headers=h).json()["confirmation_id"]
+    order_id = client.post("/api/orders/place", json={"confirmation_id": conf_id}, headers=h).json()["order_id"]
+
+    # 4. Partner sees incoming order and manually clicks ACCEPT -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED
+    p_orders = client.get(f"/api/partner/orders?restaurant_id={rest_id}").json()["orders"]
+    assert any(o["order_id"] == order_id for o in p_orders)
+
+    for action, exp_status in [
+        ("accept", "ACCEPTED"),
+        ("preparing", "PREPARING"),
+        ("out_for_delivery", "OUT_FOR_DELIVERY"),
+        ("delivered", "DELIVERED"),
+    ]:
+        act = client.post(f"/api/partner/orders/{order_id}/action", json={"action": action})
+        assert act.status_code == 200
+        assert act.json()["status"] == exp_status
+
+    # Customer sees DELIVERED
+    cust_ord = client.get(f"/api/orders/{order_id}", headers=h).json()
+    assert cust_ord["status"] == "DELIVERED"

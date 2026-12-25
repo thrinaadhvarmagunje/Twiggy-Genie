@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import get_settings
 from .database import init_db
 from .mcp_server import MCP_TOOL_NAMES, build_mcp_asgi_app, mcp
-from .routers import agent, auth, cart, groups, orders, payments, restaurants
+from .routers import agent, auth, cart, groups, orders, partner, payments, restaurants
 from .seed import seed_database
 
 
@@ -56,6 +56,7 @@ app.include_router(cart.router)
 app.include_router(orders.router)
 app.include_router(payments.router)
 app.include_router(groups.router)
+app.include_router(partner.router)
 app.include_router(agent.router)
 
 

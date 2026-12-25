@@ -42,7 +42,7 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
             </div>
             <div className="leading-tight">
               <div className="font-extrabold text-lg tracking-tight text-[#02060C]">
-                twiggy <span className="text-[#FC8019]">genie</span>
+                Twiggy <span className="text-[#FC8019]">Genie</span>
               </div>
               <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
                 Powered by MCP
@@ -161,6 +161,17 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
           >
             <Sparkles className="w-4 h-4" />
             <span>Genie AI</span>
+          </Link>
+
+          <Link
+            to="/partner"
+            className={`hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold transition ${
+              location.pathname === "/partner"
+                ? "bg-purple-50 text-purple-700"
+                : "text-gray-700 hover:bg-gray-100"
+            }`}
+          >
+            <span>Partner</span>
           </Link>
 
           <Link

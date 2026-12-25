@@ -10,6 +10,7 @@ import { GeniePage } from "./pages/GeniePage";
 import { GroupOrderPage } from "./pages/GroupOrderPage";
 import { HomePage } from "./pages/HomePage";
 import { OrdersPage } from "./pages/OrdersPage";
+import { PartnerPage } from "./pages/PartnerPage";
 import { RestaurantPage } from "./pages/RestaurantPage";
 
 export function App() {
@@ -22,6 +23,7 @@ export function App() {
             <Route path="/restaurant/:id" element={<RestaurantPage />} />
             <Route path="/genie" element={<GeniePage />} />
             <Route path="/orders" element={<OrdersPage />} />
+            <Route path="/partner" element={<PartnerPage />} />
             <Route path="/group/:code" element={<GroupOrderPage />} />
           </Routes>
           <MobileBottomNav />

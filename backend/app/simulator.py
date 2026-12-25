@@ -94,6 +94,10 @@ def _advance_order_in_db(order_id: str, next_status: str, message: str) -> dict 
         order = db.query(Order).filter(Order.id == order_id).first()
         if not order or order.status in ("CANCELLED", "DELIVERED"):
             return None
+        seq = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
+        if order.status in seq and next_status in seq and seq.index(order.status) >= seq.index(next_status):
+            # Partner already moved order to or past this stage manually
+            return None
         now = datetime.now(timezone.utc)
         order.status = next_status
         order.updated_at = now
