@@ -2,8 +2,11 @@ services:
   - type: web
     name: twiggy-genie-backend
     runtime: docker
+    plan: free
+    region: singapore
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
+    healthCheckPath: /api/health
     envVars:
       - key: DATABASE_URL
         fromDatabase:
@@ -26,3 +29,4 @@ databases:
   - name: twiggy-genie-db
     databaseName: twiggy_genie
     plan: free
+    region: singapore
