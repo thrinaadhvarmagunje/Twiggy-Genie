@@ -1,0 +1,186 @@
+import React, { useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import {
+  ChevronDown,
+  LocateFixed,
+  MapPin,
+  Package,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  User,
+} from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { useCart } from "../context/CartContext";
+import { ALL_CITIES } from "../lib/cuisineArt";
+
+export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch }) => {
+  const { user, city, setCity, liveCoords, gpsLoading, enableLiveLocation, openAuthModal } = useAuth();
+  const { cart, setCartOpen, showToast } = useCart();
+  const [cityDropdown, setCityDropdown] = useState(false);
+  const [searchInput, setSearchInput] = useState("");
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (onSearch) {
+      onSearch(searchInput);
+    } else {
+      navigate(`/?q=${encodeURIComponent(searchInput)}`);
+    }
+  };
+
+  return (
+    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-gray-100 shadow-nav">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
+        {/* Brand + City Selector */}
+        <div className="flex items-center gap-5 min-w-0">
+          <Link to="/" className="flex items-center gap-2.5 shrink-0 group">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FC8019] to-[#E05300] flex items-center justify-center shadow-md group-hover:scale-105 transition">
+              <span className="text-white font-extrabold text-xl">T</span>
+            </div>
+            <div className="leading-tight">
+              <div className="font-extrabold text-lg tracking-tight text-[#02060C]">
+                twiggy <span className="text-[#FC8019]">genie</span>
+              </div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                Powered by MCP
+              </div>
+            </div>
+          </Link>
+
+          <div className="relative hidden md:block">
+            <button
+              onClick={() => setCityDropdown((v) => !v)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl hover:bg-orange-50 transition text-sm"
+            >
+              <MapPin className="w-4 h-4 text-[#FC8019]" />
+              <span className="font-bold text-[#02060C] underline decoration-2 decoration-[#FC8019] underline-offset-4">
+                {city}
+              </span>
+              {liveCoords && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-[#1BA672] text-[9px] font-extrabold uppercase border border-emerald-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#1BA672] pulse-dot" />
+                  LIVE
+                </span>
+              )}
+              <span className="text-gray-500 text-xs truncate max-w-[120px]">
+                {user ? user.address_text.split(",")[0] : "India"}
+              </span>
+              <ChevronDown className="w-4 h-4 text-[#FC8019]" />
+            </button>
+            {cityDropdown && (
+              <div
+                onMouseLeave={() => setCityDropdown(false)}
+                className="absolute top-12 left-0 w-64 bg-white rounded-2xl shadow-xl border border-gray-100 p-2 z-50"
+              >
+                <button
+                  onClick={async () => {
+                    const err = await enableLiveLocation();
+                    setCityDropdown(false);
+                    if (err) showToast(err, "warn");
+                    else showToast("Live GPS enabled! Showing nearest restaurants.", "ok");
+                  }}
+                  disabled={gpsLoading}
+                  className="w-full mb-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1BA672] text-xs font-extrabold flex items-center gap-2 transition"
+                >
+                  <LocateFixed className={`w-4 h-4 ${gpsLoading ? "animate-spin" : ""}`} />
+                  <span>{gpsLoading ? "Detecting GPS..." : "Use My Live GPS Location"}</span>
+                </button>
+                <div className="px-3 py-1.5 text-[11px] font-bold uppercase text-gray-400">
+                  Or Select City
+                </div>
+                {ALL_CITIES.map((c) => (
+                  <button
+                    key={c}
+                    onClick={() => {
+                      setCity(c);
+                      setCityDropdown(false);
+                    }}
+                    className={`w-full text-left px-3 py-2 rounded-xl text-sm font-semibold flex items-center justify-between transition ${
+                      c === city
+                        ? "bg-orange-50 text-[#FC8019]"
+                        : "text-gray-700 hover:bg-gray-50"
+                    }`}
+                  >
+                    <span>{c}</span>
+                    {c === city && <span className="text-xs">●</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Center search bar (desktop) */}
+        <form
+          onSubmit={handleSearchSubmit}
+          className="hidden lg:flex items-center flex-1 max-w-md relative"
+        >
+          <Search className="w-4 h-4 text-gray-400 absolute left-3.5" />
+          <input
+            type="text"
+            value={searchInput}
+            onChange={(e) => {
+              setSearchInput(e.target.value);
+              if (onSearch) onSearch(e.target.value);
+            }}
+            placeholder="Search biryani, dosa, restaurants..."
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-gray-100/80 border border-transparent focus:border-[#FC8019] focus:bg-white focus:outline-none text-sm font-medium transition"
+          />
+        </form>
+
+        {/* Right Nav Actions */}
+        <nav className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <Link
+            to="/genie"
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition ${
+              location.pathname === "/genie"
+                ? "bg-[#FC8019] text-white shadow-float"
+                : "bg-gradient-to-r from-[#FC8019] to-[#FF6B00] text-white hover:shadow-float"
+            }`}
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Genie AI</span>
+          </Link>
+
+          <Link
+            to="/orders"
+            className={`hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold transition ${
+              location.pathname === "/orders"
+                ? "bg-orange-50 text-[#FC8019]"
+                : "text-gray-700 hover:bg-gray-100"
+            }`}
+          >
+            <Package className="w-4 h-4" />
+            <span>Orders</span>
+          </Link>
+
+          <button
+            onClick={openAuthModal}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 transition"
+          >
+            <User className="w-4 h-4" />
+            <span className="hidden md:inline max-w-[110px] truncate">
+              {user ? user.name.split(" ")[0] : "Sign In"}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setCartOpen(true)}
+            className="relative flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold text-[#02060C] hover:bg-orange-50 border border-gray-200 transition"
+          >
+            <ShoppingBag className="w-4 h-4 text-[#1BA672]" />
+            <span className="hidden sm:inline">Cart</span>
+            {cart && cart.item_count > 0 && (
+              <span className="absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#1BA672] text-white text-xs font-extrabold flex items-center justify-center shadow">
+                {cart.item_count}
+              </span>
+            )}
+          </button>
+        </nav>
+      </div>
+    </header>
+  );
+};

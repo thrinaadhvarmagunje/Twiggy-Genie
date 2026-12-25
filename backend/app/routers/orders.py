@@ -1,0 +1,139 @@
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
+
+from ..commerce import (
+    CommerceError,
+    cancel_order_service,
+    get_user_usual_preferences,
+    list_orders_service,
+    place_order_service,
+    preview_order_service,
+    serialize_order,
+    track_order_service,
+)
+from ..database import get_db
+from ..models import Order, User
+from ..schemas import CancelOrderRequest, PlaceOrderRequest, PreviewOrderRequest
+from ..security import get_current_user, resolve_user_from_token
+from ..simulator import advance_order_step_sync, stream_order_events
+
+
+router = APIRouter(tags=["orders"])
+
+
+@router.post("/api/orders/preview")
+def preview_order(
+    payload: PreviewOrderRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return preview_order_service(
+            db=db,
+            user=user,
+            delivery_address=payload.delivery_address,
+            payment_method=payload.payment_method or "UPI",
+        )
+    except CommerceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_dict())
+
+
+@router.post("/api/orders/place")
+def place_order(
+    payload: PlaceOrderRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return place_order_service(
+            db=db,
+            user=user,
+            confirmation_id=payload.confirmation_id,
+            confirm_high_value=payload.confirm_high_value,
+            payment_method=payload.payment_method,
+            razorpay_order_id=payload.razorpay_order_id,
+            razorpay_payment_id=payload.razorpay_payment_id,
+        )
+    except CommerceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_dict())
+
+
+@router.get("/api/orders")
+def list_orders(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return {"orders": list_orders_service(db, user)}
+
+
+@router.get("/api/orders/{order_id}")
+def get_order(
+    order_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return track_order_service(db, user, order_id)
+    except CommerceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_dict())
+
+
+@router.post("/api/orders/{order_id}/cancel")
+def cancel_order(
+    order_id: str,
+    payload: CancelOrderRequest = CancelOrderRequest(),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return cancel_order_service(db, user, order_id, reason=payload.reason or "Cancelled by user")
+    except CommerceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_dict())
+
+
+@router.post("/api/orders/{order_id}/advance")
+def advance_order(
+    order_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Demo/simulator helper to advance one lifecycle stage immediately."""
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.user_id != user.id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    order = advance_order_step_sync(db, order)
+    return serialize_order(db, order)
+
+
+@router.get("/api/orders/{order_id}/events")
+async def order_sse_events(
+    order_id: str,
+    token: Optional[str] = Query(default=None, description="JWT token for EventSource clients"),
+    db: Session = Depends(get_db),
+):
+    """G3: Real-time SSE live order tracking stream."""
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing token query parameter for SSE stream")
+    user = resolve_user_from_token(token, db)
+    try:
+        snapshot = track_order_service(db, user, order_id)
+    except CommerceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_dict())
+
+    return StreamingResponse(
+        stream_order_events(order_id, snapshot),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/api/preferences/usual")
+def usual_preferences(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """G2: Preference memory from past orders."""
+    return {"usuals": get_user_usual_preferences(db, user)}

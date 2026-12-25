@@ -1,0 +1,664 @@
+import React, { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  AlertTriangle,
+  Bot,
+  ChevronDown,
+  ChevronRight,
+  LocateFixed,
+  Mic,
+  MicOff,
+  Send,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  Wrench,
+} from "lucide-react";
+import { Navbar } from "../components/Navbar";
+import { OrderTrackingCard } from "../components/OrderTrackingCard";
+import { useAuth } from "../context/AuthContext";
+import { useCart } from "../context/CartContext";
+import { getAgentChatUrl, getStoredToken } from "../lib/api";
+import type { Cart, Order, OrderPreview, ToolTrace } from "../lib/types";
+
+interface PriceComparisonOption {
+  option_number: number;
+  dish_id: string;
+  dish_name: string;
+  price: number;
+  eta_minutes: number;
+  distance_km: number;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_rating: number;
+}
+
+interface PriceComparison {
+  query: string;
+  city: string;
+  count: number;
+  options: PriceComparisonOption[];
+}
+
+interface ChatMsg {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  traces?: ToolTrace[];
+  preview?: OrderPreview | null;
+  order?: Order | null;
+  priceComparison?: PriceComparison | null;
+  highValuePrompt?: boolean;
+  ignoredInjection?: boolean;
+}
+
+const QUICK_PROMPTS = [
+  "Order something spicy under ₹300 in 30 minutes",
+  "Get me a light Jain lunch",
+  "Yaar kuch teekha veg order karo 350 ke andar",
+  "Something nice",
+  "Order 10 paneer biryanis for the office",
+  "My usual order",
+];
+
+// Simple browser SpeechRecognition typing
+type SpeechRecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+export const GeniePage: React.FC = () => {
+  const { user, openAuthModal, liveCoords, gpsLoading, enableLiveLocation } = useAuth();
+  const { cart, setCartDirect, setCheckoutOpen, showToast } = useCart();
+  const [searchParams] = useSearchParams();
+
+  const [messages, setMessages] = useState<ChatMsg[]>([
+    {
+      id: "welcome",
+      role: "assistant",
+      content:
+        "Hi! I'm **Twiggy Genie** 🧞‍♂️ — powered by MCP tools & Vercel AI SDK. Tell me what you're craving in English, Hinglish, or Telugu — I'll compare prices across nearby restaurants, ask your payment preference (**UPI vs Pay on Delivery**), and stream live order tracking!",
+    },
+  ]);
+  const [input, setInput] = useState("");
+  const [streaming, setStreaming] = useState(false);
+  const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [voiceLang, setVoiceLang] = useState<"en-IN" | "hi-IN" | "te-IN">("en-IN");
+  const [listening, setListening] = useState(false);
+  const [latestOrder, setLatestOrder] = useState<Order | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const sentInitialRef = useRef(false);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages, streaming]);
+
+  // Auto-send prompt passed from HomePage hero
+  useEffect(() => {
+    const p = searchParams.get("prompt");
+    if (p && user && !sentInitialRef.current) {
+      sentInitialRef.current = true;
+      sendMessage(p);
+    }
+  }, [searchParams, user]);
+
+  const speakText = (text: string) => {
+    if (!voiceEnabled || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const clean = text.replace(/[*_`#]/g, "");
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.lang = "en-IN";
+    window.speechSynthesis.speak(utter);
+  };
+
+  const toggleVoiceInput = () => {
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SR) {
+      alert("Voice input is not supported in this browser. Try Chrome or Edge!");
+      return;
+    }
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const rec = new SR();
+    rec.lang = voiceLang;
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      const transcript = ev.results?.[0]?.[0]?.transcript || "";
+      if (transcript) {
+        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  };
+
+  const sendMessage = async (textOverride?: string) => {
+    const text = (textOverride ?? input).trim();
+    if (!text || streaming) return;
+    if (!user) {
+      openAuthModal();
+      return;
+    }
+    setInput("");
+
+    const userMsg: ChatMsg = { id: `u_${Date.now()}`, role: "user", content: text };
+    const assistantId = `a_${Date.now()}`;
+    const placeholder: ChatMsg = {
+      id: assistantId,
+      role: "assistant",
+      content: "",
+      traces: [],
+    };
+
+    const historyForApi = [...messages, userMsg]
+      .filter((m) => m.id !== "welcome")
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    setMessages((prev) => [...prev, userMsg, placeholder]);
+    setStreaming(true);
+
+    try {
+      const token = getStoredToken();
+      const resp = await fetch(getAgentChatUrl(), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ messages: historyForApi }),
+      });
+
+      if (!resp.ok || !resp.body) {
+        throw new Error(`Agent request failed (${resp.status})`);
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let currentEvent = "message";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (line.startsWith("event:")) {
+            currentEvent = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            const dataStr = line.slice(5).trim();
+            if (!dataStr) continue;
+            try {
+              const data = JSON.parse(dataStr);
+              if (currentEvent === "tool") {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? { ...m, traces: [...(m.traces || []), data as ToolTrace] }
+                      : m,
+                  ),
+                );
+              } else if (currentEvent === "delta") {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId ? { ...m, content: m.content + (data.text || "") } : m,
+                  ),
+                );
+              } else if (currentEvent === "done") {
+                if (data.cart) setCartDirect(data.cart as Cart);
+                if (data.order) setLatestOrder(data.order as Order);
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? {
+                          ...m,
+                          content: data.reply || m.content,
+                          preview: data.preview || null,
+                          order: data.order || null,
+                          priceComparison: data.price_comparison || null,
+                          highValuePrompt: Boolean(data.high_value_prompt),
+                          ignoredInjection: Boolean(data.ignored_injection),
+                        }
+                      : m,
+                  ),
+                );
+                if (data.reply) speakText(data.reply);
+              }
+            } catch {
+              // ignore chunk JSON error
+            }
+          }
+        }
+      }
+    } catch (err) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantId
+            ? { ...m, content: `Sorry, something went wrong: ${err instanceof Error ? err.message : "Error"}` }
+            : m,
+        ),
+      );
+    } finally {
+      setStreaming(false);
+    }
+  };
+
+  const renderMarkdownLite = (text: string) => {
+    const parts = text.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((p, i) =>
+      p.startsWith("**") && p.endsWith("**") ? (
+        <strong key={i} className="font-extrabold">
+          {p.slice(2, -2)}
+        </strong>
+      ) : (
+        <span key={i}>{p}</span>
+      ),
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F8F8FA] flex flex-col">
+      <Navbar />
+
+      <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* LEFT: Streaming Genie Chat */}
+        <section className="lg:col-span-8 bg-white rounded-3xl shadow-card border border-gray-100 flex flex-col h-[calc(100vh-130px)] min-h-[540px] overflow-hidden">
+          {/* Chat Header */}
+          <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-orange-50/70 to-white">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#FC8019] to-[#E05300] text-white flex items-center justify-center shadow">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div>
+                <h1 className="font-extrabold text-base text-[#02060C] leading-none">
+                  Twiggy Genie AI
+                </h1>
+                <p className="text-[11px] text-gray-500 mt-0.5 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#1BA672]" />
+                  Uses same 8 MCP tools • Voice + Hinglish ready
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                onClick={async () => {
+                  const err = await enableLiveLocation();
+                  if (err) showToast(err, "warn");
+                  else showToast("Live GPS enabled for Genie suggestions!", "ok");
+                }}
+                disabled={gpsLoading}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition ${
+                  liveCoords
+                    ? "bg-emerald-50 border-emerald-300 text-[#1BA672]"
+                    : "bg-white border-gray-200 text-gray-600 hover:border-[#1BA672]"
+                }`}
+              >
+                <LocateFixed className={`w-3.5 h-3.5 ${gpsLoading ? "animate-spin" : ""}`} />
+                <span>{liveCoords ? "GPS Live" : "Use GPS"}</span>
+              </button>
+              <select
+                value={voiceLang}
+                onChange={(e) => setVoiceLang(e.target.value as "en-IN" | "hi-IN" | "te-IN")}
+                className="px-2 py-1.5 rounded-xl text-xs font-bold border border-gray-200 bg-white text-gray-600"
+                title="Voice recognition language"
+              >
+                <option value="en-IN">EN-IN</option>
+                <option value="hi-IN">Hindi</option>
+                <option value="te-IN">Telugu</option>
+              </select>
+              <button
+                onClick={() => setVoiceEnabled((v) => !v)}
+                title="Toggle voice replies (TTS)"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                  voiceEnabled
+                    ? "bg-orange-50 border-[#FC8019] text-[#FC8019]"
+                    : "bg-white border-gray-200 text-gray-500"
+                }`}
+              >
+                {voiceEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                <span>{voiceEnabled ? "Voice On" : "Voice Off"}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Messages */}
+          <div ref={scrollRef} className="flex-1 overflow-y-auto p-5 space-y-5">
+            {!user && (
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3">
+                <div className="text-xs font-semibold text-amber-900">
+                  Sign in so Genie can enforce your personal diet, allergen &amp; budget guardrails.
+                </div>
+                <button
+                  onClick={openAuthModal}
+                  className="px-4 py-2 rounded-xl bg-[#FC8019] text-white text-xs font-bold shrink-0"
+                >
+                  Sign In
+                </button>
+              </div>
+            )}
+
+            {messages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
+              >
+                {/* Collapsible Tool-Call Trace (G1) */}
+                {msg.traces && msg.traces.length > 0 && (
+                  <div className="mb-2 w-full max-w-xl space-y-1.5">
+                    {msg.traces.map((t, idx) => {
+                      const key = `${msg.id}-${idx}`;
+                      const open = Boolean(expandedTraces[key]);
+                      return (
+                        <div
+                          key={key}
+                          className={`rounded-xl border text-xs overflow-hidden ${
+                            t.status === "blocked"
+                              ? "border-red-200 bg-red-50/70"
+                              : t.status === "error"
+                                ? "border-amber-200 bg-amber-50"
+                                : "border-gray-200 bg-gray-50"
+                          }`}
+                        >
+                          <button
+                            onClick={() =>
+                              setExpandedTraces((prev) => ({ ...prev, [key]: !prev[key] }))
+                            }
+                            className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left"
+                          >
+                            <span className="inline-flex items-center gap-1.5 font-mono font-bold text-gray-800 truncate">
+                              {open ? (
+                                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <Wrench className="w-3 h-3 text-[#FC8019] shrink-0" />
+                              <span>{t.tool}</span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] uppercase font-sans font-extrabold ${
+                                  t.status === "blocked"
+                                    ? "bg-red-600 text-white"
+                                    : t.status === "error"
+                                      ? "bg-amber-500 text-white"
+                                      : "bg-emerald-600 text-white"
+                                }`}
+                              >
+                                {t.status}
+                              </span>
+                            </span>
+                            <span className="text-[10px] text-gray-400 shrink-0">
+                              {t.duration_ms}ms
+                            </span>
+                          </button>
+                          {open && (
+                            <div className="px-3 pb-2.5 pt-1 border-t border-gray-200/70 space-y-1 font-mono text-[10px] text-gray-600">
+                              <div>
+                                <strong>args:</strong> {JSON.stringify(t.args)}
+                              </div>
+                              <div>
+                                <strong>summary:</strong> {t.summary}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Message Bubble */}
+                <div
+                  className={`max-w-xl rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line ${
+                    msg.role === "user"
+                      ? "bg-[#02060C] text-white rounded-br-sm font-medium"
+                      : "bg-[#F8F8FA] text-[#02060C] border border-gray-100 rounded-bl-sm"
+                  }`}
+                >
+                  {msg.role === "assistant" && msg.content === "" && streaming ? (
+                    <span className="inline-flex items-center gap-2 text-gray-400">
+                      <Bot className="w-4 h-4 animate-bounce text-[#FC8019]" />
+                      Thinking &amp; calling MCP tools...
+                    </span>
+                  ) : (
+                    renderMarkdownLite(msg.content)
+                  )}
+                </div>
+
+                {/* Interactive Price Comparison Cards across Restaurants */}
+                {msg.priceComparison && msg.priceComparison.options.length > 1 && (
+                  <div className="mt-2.5 w-full max-w-xl grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {msg.priceComparison.options.map((opt) => (
+                      <button
+                        key={opt.dish_id}
+                        onClick={() =>
+                          sendMessage(`order ${opt.dish_name} from ${opt.restaurant_name}`)
+                        }
+                        className="text-left p-3 rounded-2xl bg-white border border-orange-200 hover:border-[#FC8019] hover:shadow-md transition"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-xs text-[#02060C] truncate">
+                            {opt.option_number}. {opt.restaurant_name}
+                          </span>
+                          <span className="font-extrabold text-sm text-[#FC8019]">
+                            ₹{opt.price}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-gray-600 truncate mt-0.5">
+                          {opt.dish_name}
+                        </div>
+                        <div className="text-[10px] font-semibold text-gray-400 mt-1">
+                          ETA {opt.eta_minutes}m • {opt.distance_km} km • ★{opt.restaurant_rating}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Inline Preview Confirm + Explicit Payment Choice Action */}
+                {msg.preview && (
+                  <div className="mt-2.5 w-full max-w-xl rounded-2xl border-2 border-[#1BA672]/40 bg-emerald-50/50 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs font-extrabold text-emerald-900">
+                      <span>Confirm &amp; Choose Payment • {msg.preview.restaurant_name}</span>
+                      <span className="font-mono text-[10px] bg-white px-2 py-0.5 rounded border">
+                        {msg.preview.confirmation_id.slice(0, 14)}…
+                      </span>
+                    </div>
+                    <div className="text-xs text-gray-700">
+                      Total <strong>₹{msg.preview.total}</strong> • ETA ~{msg.preview.eta_minutes}m
+                      • {msg.preview.delivery_address}
+                    </div>
+                    <div className="flex gap-2 flex-wrap">
+                      <button
+                        onClick={() => setCheckoutOpen(true)}
+                        className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-extrabold hover:bg-blue-700"
+                      >
+                        💳 Pay Online (Razorpay UPI)
+                      </button>
+                      <button
+                        onClick={() =>
+                          sendMessage(
+                            msg.highValuePrompt
+                              ? "yes, confirm high-value order, pay on delivery"
+                              : "yes, pay on delivery",
+                          )
+                        }
+                        className="px-4 py-2 rounded-xl bg-[#1BA672] text-white text-xs font-extrabold hover:bg-[#158A5E]"
+                      >
+                        {msg.highValuePrompt
+                          ? "⚠️ Confirm >₹2,000 (COD)"
+                          : "💵 Pay on Delivery (COD)"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* G3: Inline Live SSE Order Tracking inside chat! */}
+                {msg.order && (
+                  <div className="mt-3 w-full max-w-xl">
+                    <OrderTrackingCard initialOrder={msg.order} compact />
+                  </div>
+                )}
+
+                {msg.ignoredInjection && (
+                  <div className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                    <AlertTriangle className="w-3 h-3" /> Prompt injection blocked in restaurant data
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Quick Prompt Chips */}
+          <div className="px-5 py-2 border-t border-gray-100 flex gap-2 overflow-x-auto hide-scrollbar">
+            {QUICK_PROMPTS.map((qp) => (
+              <button
+                key={qp}
+                onClick={() => sendMessage(qp)}
+                disabled={streaming}
+                className="shrink-0 px-3 py-1.5 rounded-full bg-orange-50 hover:bg-orange-100 text-[#FC8019] text-xs font-bold border border-orange-200/70 transition"
+              >
+                {qp}
+              </button>
+            ))}
+          </div>
+
+          {/* Input Bar with Voice Mic */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendMessage();
+            }}
+            className="p-4 border-t border-gray-100 bg-white flex items-center gap-2"
+          >
+            <button
+              type="button"
+              onClick={toggleVoiceInput}
+              title="Voice Ordering (Speech-to-Text)"
+              className={`p-3 rounded-xl border transition shrink-0 ${
+                listening
+                  ? "bg-red-600 text-white border-red-600 animate-pulse"
+                  : "bg-gray-100 text-gray-700 border-gray-200 hover:bg-orange-50 hover:text-[#FC8019]"
+              }`}
+            >
+              {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder='Try "make it two", "swap paneer for less spicy", or speak...'
+              className="flex-1 px-4 py-3 rounded-xl bg-gray-100 text-sm font-medium focus:bg-white focus:border-[#FC8019] border border-transparent focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={streaming || !input.trim()}
+              className="p-3 rounded-xl bg-[#FC8019] hover:bg-[#E06600] text-white disabled:opacity-50 transition shrink-0 shadow"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </section>
+
+        {/* RIGHT: Live Cart Panel + Active Tracker */}
+        <aside className="lg:col-span-4 space-y-5">
+          <div className="bg-white rounded-3xl shadow-card border border-gray-100 p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-extrabold text-base text-[#02060C] flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-[#1BA672]" /> Live Cart
+              </h2>
+              {cart?.restaurant_name && (
+                <span className="text-[11px] font-bold text-[#FC8019] truncate max-w-[140px]">
+                  {cart.restaurant_name}
+                </span>
+              )}
+            </div>
+
+            {!cart || cart.items.length === 0 ? (
+              <div className="py-8 text-center text-xs text-gray-400 font-medium">
+                Items Genie adds via MCP appear here live!
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="divide-y divide-gray-100">
+                  {cart.items.map((it) => (
+                    <div key={it.dish_id} className="py-2 flex justify-between text-sm">
+                      <span className="font-medium text-gray-800 truncate pr-2">
+                        {it.quantity}× {it.dish_name}
+                      </span>
+                      <span className="font-bold shrink-0">₹{it.line_total}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="pt-2 border-t border-gray-200 flex justify-between font-extrabold text-base">
+                  <span>To Pay</span>
+                  <span>₹{cart.total}</span>
+                </div>
+                {cart.requires_high_value_confirm && (
+                  <div className="text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl p-2">
+                    ⚠️ Exceeds ₹2,000 safety limit — requires explicit double confirmation.
+                  </div>
+                )}
+                <button
+                  onClick={() => setCheckoutOpen(true)}
+                  className="w-full py-3 rounded-xl bg-[#1BA672] text-white font-extrabold text-xs uppercase tracking-wide hover:bg-[#158A5E] transition"
+                >
+                  Checkout with Razorpay UPI
+                </button>
+              </div>
+            )}
+          </div>
+
+          {user && (
+            <div className="bg-white rounded-3xl shadow-card border border-gray-100 p-5 space-y-2">
+              <div className="text-xs font-extrabold uppercase text-gray-400 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-[#1BA672]" /> Active Guardrails (In Code)
+              </div>
+              <div className="text-xs text-gray-600 space-y-1">
+                <div>
+                  Diet: <strong className="uppercase text-[#02060C]">{user.diet}</strong>
+                </div>
+                <div>
+                  Blocked allergens:{" "}
+                  <strong className="text-red-600">
+                    {user.allergens.length > 0 ? user.allergens.join(", ") : "None"}
+                  </strong>
+                </div>
+                <div>
+                  City: <strong>{user.city}</strong> • Budget: <strong>₹{user.default_budget}</strong>
+                </div>
+                <div>
+                  High-value re-confirm: <strong>&gt; ₹2,000</strong>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {latestOrder && <OrderTrackingCard initialOrder={latestOrder} compact />}
+        </aside>
+      </div>
+    </div>
+  );
+};

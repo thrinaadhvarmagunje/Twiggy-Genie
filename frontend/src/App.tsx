@@ -1,0 +1,35 @@
+import React from "react";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { CartDrawer } from "./components/CartDrawer";
+import { CheckoutModal } from "./components/CheckoutModal";
+import { ProfileModal } from "./components/ProfileModal";
+import { AuthProvider } from "./context/AuthContext";
+import { CartProvider } from "./context/CartContext";
+import { GeniePage } from "./pages/GeniePage";
+import { GroupOrderPage } from "./pages/GroupOrderPage";
+import { HomePage } from "./pages/HomePage";
+import { OrdersPage } from "./pages/OrdersPage";
+import { RestaurantPage } from "./pages/RestaurantPage";
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <CartProvider>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/restaurant/:id" element={<RestaurantPage />} />
+            <Route path="/genie" element={<GeniePage />} />
+            <Route path="/orders" element={<OrdersPage />} />
+            <Route path="/group/:code" element={<GroupOrderPage />} />
+          </Routes>
+          <CartDrawer />
+          <CheckoutModal />
+          <ProfileModal />
+        </CartProvider>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
+
+export default App;
