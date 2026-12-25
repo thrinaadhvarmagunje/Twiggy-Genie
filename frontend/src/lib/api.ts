@@ -65,6 +65,14 @@ export async function apiFetch<T = unknown>(
     }
     throw new ApiError(errMsg, res.status, code, payload);
   }
+  const contentType = res.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    throw new ApiError(
+      "API returned non-JSON response. Make sure VITE_API_URL points to the running FastAPI backend.",
+      res.status,
+      "API_NOT_CONNECTED",
+    );
+  }
   return (await res.json()) as T;
 }
 

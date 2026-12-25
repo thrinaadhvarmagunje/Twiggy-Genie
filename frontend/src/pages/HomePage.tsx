@@ -26,6 +26,7 @@ export const HomePage: React.FC = () => {
 
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState<string | null>(null);
   const [suggestion, setSuggestion] = useState<SuggestionResponse | null>(null);
   const [usuals, setUsuals] = useState<UsualPreference[]>([]);
   const [geniePrompt, setGeniePrompt] = useState("");
@@ -62,12 +63,21 @@ export const HomePage: React.FC = () => {
       if (under250) params.set("max_price", "250");
 
       try {
+        setApiError(null);
         const res = await apiFetch<{ restaurants: Restaurant[] }>(
           `/api/restaurants?${params.toString()}`,
         );
+        if (!Array.isArray(res?.restaurants)) {
+          throw new Error("Backend API returned an unexpected response.");
+        }
         setRestaurants(res.restaurants);
-      } catch {
+      } catch (err) {
         setRestaurants([]);
+        setApiError(
+          err instanceof Error
+            ? err.message
+            : "Could not reach the Twiggy Genie Backend API.",
+        );
       } finally {
         setLoading(false);
       }
@@ -332,6 +342,17 @@ export const HomePage: React.FC = () => {
               {Array.from({ length: 8 }).map((_, i) => (
                 <div key={i} className="bg-white rounded-2xl h-72 animate-pulse border border-gray-100" />
               ))}
+            </div>
+          ) : apiError ? (
+            <div className="bg-amber-50 rounded-3xl p-8 text-center border border-amber-200 space-y-2">
+              <div className="text-4xl mb-1">🔌</div>
+              <h3 className="font-extrabold text-lg text-amber-950">Backend API Not Connected Yet</h3>
+              <p className="text-sm text-amber-900 max-w-xl mx-auto">
+                The frontend couldn&apos;t reach the FastAPI + PostgreSQL backend (<code>{import.meta.env.VITE_API_URL || "VITE_API_URL not set"}</code>).
+                Deploy the backend (e.g. via Render using <code>render.yaml</code>) and set{" "}
+                <strong><code>VITE_API_URL</code></strong> &amp; <strong><code>VITE_AGENT_URL</code></strong> in Vercel Project Settings → Environment Variables, then redeploy.
+              </p>
+              <p className="text-xs font-mono text-amber-700 pt-1">{apiError}</p>
             </div>
           ) : restaurants.length === 0 ? (
             <div className="bg-white rounded-3xl p-12 text-center border border-gray-100">
