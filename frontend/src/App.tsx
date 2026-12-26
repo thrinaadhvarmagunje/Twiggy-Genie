@@ -6,6 +6,7 @@ import { MobileBottomNav } from "./components/MobileBottomNav";
 import { ProfileModal } from "./components/ProfileModal";
 import { AuthProvider } from "./context/AuthContext";
 import { CartProvider } from "./context/CartContext";
+import { OrderNotificationProvider } from "./context/OrderNotificationContext";
 import { GeniePage } from "./pages/GeniePage";
 import { GroupOrderPage } from "./pages/GroupOrderPage";
 import { HomePage } from "./pages/HomePage";
@@ -17,20 +18,22 @@ export function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <CartProvider>
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/restaurant/:id" element={<RestaurantPage />} />
-            <Route path="/genie" element={<GeniePage />} />
-            <Route path="/orders" element={<OrdersPage />} />
-            <Route path="/partner" element={<PartnerPage />} />
-            <Route path="/group/:code" element={<GroupOrderPage />} />
-          </Routes>
-          <MobileBottomNav />
-          <CartDrawer />
-          <CheckoutModal />
-          <ProfileModal />
-        </CartProvider>
+        <OrderNotificationProvider>
+          <CartProvider>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/restaurant/:id" element={<RestaurantPage />} />
+              <Route path="/genie" element={<GeniePage />} />
+              <Route path="/orders" element={<OrdersPage />} />
+              <Route path="/partner" element={<PartnerPage />} />
+              <Route path="/group/:code" element={<GroupOrderPage />} />
+            </Routes>
+            <MobileBottomNav />
+            <CartDrawer />
+            <CheckoutModal />
+            <ProfileModal />
+          </CartProvider>
+        </OrderNotificationProvider>
       </AuthProvider>
     </BrowserRouter>
   );

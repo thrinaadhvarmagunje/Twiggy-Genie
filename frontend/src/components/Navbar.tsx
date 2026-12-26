@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
+  Bell,
   ChevronDown,
   LocateFixed,
   MapPin,
@@ -12,12 +13,21 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
+import { useOrderNotifications } from "../context/OrderNotificationContext";
 import { ALL_CITIES } from "../lib/cuisineArt";
 
 export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch }) => {
   const { user, city, setCity, liveCoords, gpsLoading, enableLiveLocation, openAuthModal } = useAuth();
   const { cart, setCartOpen, showToast } = useCart();
+  const {
+    notifications,
+    unreadCount,
+    browserPermission,
+    requestBrowserPermission,
+    markAllRead,
+  } = useOrderNotifications();
   const [cityDropdown, setCityDropdown] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
@@ -195,6 +205,74 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
               {user ? user.name.split(" ")[0] : "Sign In"}
             </span>
           </button>
+
+          {/* Live Order Notification Bell */}
+          <div className="relative">
+            <button
+              onClick={() => {
+                setNotifOpen((v) => !v);
+                if (!notifOpen && unreadCount > 0) markAllRead();
+              }}
+              aria-label="Live Order Notifications"
+              className="relative p-2 rounded-xl text-gray-700 hover:bg-orange-50 border border-gray-200 transition"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FC8019] text-white text-[10px] font-extrabold flex items-center justify-center shadow pulse-dot">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+            {notifOpen && (
+              <div
+                onMouseLeave={() => setNotifOpen(false)}
+                className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-12 w-[calc(100vw-24px)] sm:w-80 bg-white rounded-2xl shadow-2xl border border-gray-100 z-50 overflow-hidden"
+              >
+                <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+                  <span className="font-extrabold text-xs text-[#02060C]">
+                    Live Order Updates
+                  </span>
+                  {browserPermission === "default" && (
+                    <button
+                      onClick={requestBrowserPermission}
+                      className="text-[11px] font-bold text-[#FC8019] hover:underline"
+                    >
+                      Enable Push Alerts
+                    </button>
+                  )}
+                  {browserPermission === "granted" && (
+                    <span className="text-[10px] font-bold text-[#1BA672]">● Push On</span>
+                  )}
+                </div>
+                <div className="max-h-72 overflow-y-auto divide-y divide-gray-100">
+                  {notifications.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-gray-400 font-medium">
+                      Live updates appear here when a restaurant accepts, prepares, or delivers your order!
+                    </div>
+                  ) : (
+                    notifications.map((n) => (
+                      <button
+                        key={n.id}
+                        onClick={() => {
+                          setNotifOpen(false);
+                          navigate("/orders");
+                        }}
+                        className="w-full text-left px-4 py-3 hover:bg-orange-50/50 transition"
+                      >
+                        <div className="flex items-center justify-between text-[11px] font-extrabold">
+                          <span className="text-[#02060C]">{n.status.replace(/_/g, " ")}</span>
+                          <span className="text-[#FC8019]">{n.order_id}</span>
+                        </div>
+                        <div className="text-xs text-gray-600 mt-0.5 line-clamp-2">
+                          {n.restaurant_name}: {n.message}
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           <button
             onClick={() => setCartOpen(true)}

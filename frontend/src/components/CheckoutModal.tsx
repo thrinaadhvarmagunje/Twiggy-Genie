@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
+import { useOrderNotifications } from "../context/OrderNotificationContext";
 import { apiFetch } from "../lib/api";
 import type { Order, OrderPreview } from "../lib/types";
 
@@ -27,6 +28,7 @@ declare global {
 export const CheckoutModal: React.FC = () => {
   const { user } = useAuth();
   const { cart, checkoutOpen, setCheckoutOpen, refreshCart, showToast } = useCart();
+  const { watchOrdersNow } = useOrderNotifications();
   const navigate = useNavigate();
 
   const [paymentMethod, setPaymentMethod] = useState<"UPI" | "CARD" | "COD">("UPI");
@@ -185,6 +187,7 @@ export const CheckoutModal: React.FC = () => {
       });
 
       await refreshCart();
+      watchOrdersNow();
       setCheckoutOpen(false);
       showToast(`🎉 Order ${order.order_id} placed! Tracking live...`, "ok");
       navigate("/orders");

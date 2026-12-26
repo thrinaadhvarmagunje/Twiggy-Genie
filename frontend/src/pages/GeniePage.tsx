@@ -20,6 +20,7 @@ import { Navbar } from "../components/Navbar";
 import { OrderTrackingCard } from "../components/OrderTrackingCard";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
+import { useOrderNotifications } from "../context/OrderNotificationContext";
 import { getAgentChatUrl, getStoredToken } from "../lib/api";
 import type { Cart, Order, OrderPreview, ToolTrace } from "../lib/types";
 
@@ -77,6 +78,7 @@ type SpeechRecognitionLike = {
 export const GeniePage: React.FC = () => {
   const { user, openAuthModal, liveCoords, gpsLoading, enableLiveLocation } = useAuth();
   const { cart, setCartDirect, setCheckoutOpen, showToast } = useCart();
+  const { watchOrdersNow } = useOrderNotifications();
   const [searchParams] = useSearchParams();
 
   const [messages, setMessages] = useState<ChatMsg[]>([
@@ -237,7 +239,10 @@ export const GeniePage: React.FC = () => {
                 );
               } else if (currentEvent === "done") {
                 if (data.cart) setCartDirect(data.cart as Cart);
-                if (data.order) setLatestOrder(data.order as Order);
+                if (data.order) {
+                  setLatestOrder(data.order as Order);
+                  watchOrdersNow();
+                }
                 setMessages((prev) =>
                   prev.map((m) =>
                     m.id === assistantId
