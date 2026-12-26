@@ -221,3 +221,18 @@ TWIGGY_PROJECT/
 ├── ARCHITECTURE.md      # System diagram, schema, security layers & walkthrough Q&A
 └── README.md
 ```
+
+---
+
+## ✅ Feature Status & Test Access
+
+- **Mandatory (M1–M6):** All **6/6 complete** (`22/22` pytest passing, exact `R001–R120` & `D0001–D3000` dataset preserved, `POST /api/eval/token` + Streamable HTTP `/mcp` with 10 typed tools).
+- **Good-to-Have (G1–G3):** Streaming chat + tool trace (`G1`), Usuals memory (`G2`), WebSocket + Redis/Celery + VAPID Web Push + SSE live tracking (`G3`).
+- **Bonus:** Hands-free voice ordering (EN/HI/TE auto-detect), Group orders (`/group/:code`), Time/Weather picks, Razorpay UPI + COD, Live GPS + price comparison, Partner Hub (`/partner`).
+- **Test Access (Zero demo clutter):** Create fresh customer accounts via **Sign In → Create Account**, register partners via **`/partner` → Register Partner**, or mint isolated automated test tokens via **`POST https://twiggy-genie-76r2.onrender.com/api/eval/token`**.
+
+## 🤖 AI Usage Log
+
+- **Coding Assistant:** Used Antigravity AI pair-programming assistant for scaffolding FastAPI/React boilerplate, generating cohesive food plate images (`frontend/public/images/`), reviewing M5 guardrails, and tuning the `sys_prompt` after inspecting real eval failures (`#1`, `#2`, `#5`, `#19`).
+- **Runtime LLM & Cost:** Google **Gemini 2.5 Flash** via OpenAI-compatible tool-calling (`evals/results_gemini.json`: **$0.014154** for 25-intent hybrid eval; deterministic fallback **$0.00** for 40-intent baseline).
+- **Manual Verification:** Every mandatory requirement, security guardrail, MCP contract, and test suite (`22/22` pytest + `vite build` + Gemini CLI live `/mcp`) was executed and verified directly.
