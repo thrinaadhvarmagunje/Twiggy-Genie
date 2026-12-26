@@ -98,7 +98,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className="flex items-center gap-2 py-1.5 text-sm group min-w-0"
                 >
                   <span className="font-extrabold text-[#02060C] border-b-2 border-[#02060C] group-hover:text-[#FC8019] group-hover:border-[#FC8019] pb-0.5 transition shrink-0">
-                    {liveCoords ? "Live" : "Other"}
+                    {liveCoords ? "Live" : "Location"}
                   </span>
                   <span className="text-[#686B78] text-[13px] font-medium truncate max-w-[190px] lg:max-w-[230px]">
                     {addressSnippet}
