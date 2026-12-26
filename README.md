@@ -11,11 +11,11 @@
 
 | Component | Live URL |
 |---|---|
-| **Web App & Mobile PWA (Vercel)** | `https://twiggy-genie-three-omega.vercel.app` |
+| **Web App & Mobile PWA (Vercel)** | `https://twiggy-genie-alpha-six.vercel.app` |
 | **Backend API & Swagger Docs (Render)** | `https://twiggy-genie-76r2.onrender.com/docs` |
 | **Live Remote MCP Server (Streamable HTTP)** | `https://twiggy-genie-76r2.onrender.com/mcp` |
 | **Automated Eval Token Endpoint** | `POST https://twiggy-genie-76r2.onrender.com/api/eval/token` |
-| **Restaurant Partner Dashboard** | `https://twiggy-genie-three-omega.vercel.app/partner` |
+| **Restaurant Partner Dashboard** | `https://twiggy-genie-alpha-six.vercel.app/partner` |
 | **Public GitHub Repository** | `https://github.com/thrinaadhvarmagunje/Twiggy-Genie` |
 
 > **Zero demo clutter:** The database contains **strictly the official dataset (`R001`–`R120`, `D0001`–`D3000`)**, all unowned. Create a fresh customer account from **Sign In → Create Account**, or register a fresh restaurant partner at **`/partner`**.  

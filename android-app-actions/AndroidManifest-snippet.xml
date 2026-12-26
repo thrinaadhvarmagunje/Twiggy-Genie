@@ -19,6 +19,6 @@
     <category android:name="android.intent.category.BROWSABLE" />
     <data
         android:scheme="https"
-        android:host="twiggy-genie-three-omega.vercel.app"
+        android:host="twiggy-genie-alpha-six.vercel.app"
         android:pathPrefix="/order" />
 </intent-filter>

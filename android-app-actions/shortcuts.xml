@@ -11,7 +11,7 @@
             <parameter
                 android:name="menuItem.name"
                 android:key="item" />
-            <url-template android:value="https://twiggy-genie-three-omega.vercel.app/order?item={item}" />
+            <url-template android:value="https://twiggy-genie-alpha-six.vercel.app/order?item={item}" />
         </intent>
     </capability>
 
@@ -24,7 +24,7 @@
             <parameter
                 android:name="thing.name"
                 android:key="item" />
-            <url-template android:value="https://twiggy-genie-three-omega.vercel.app/order?item={item}" />
+            <url-template android:value="https://twiggy-genie-alpha-six.vercel.app/order?item={item}" />
         </intent>
     </capability>
 

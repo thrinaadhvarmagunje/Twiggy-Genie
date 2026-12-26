@@ -7,11 +7,11 @@ import android.webkit.WebView
 /**
  * Parses incoming App Actions / Deep Link intents such as:
  *   twiggygenie://order?item=spicy+biryani&max_price=300
- *   https://twiggy-genie-three-omega.vercel.app/order?item=biryani&max_price=300
+ *   https://twiggy-genie-alpha-six.vercel.app/order?item=biryani&max_price=300
  * and loads the exact Twiggy Genie PWA deep-link URL inside your TWA / WebView.
  */
 object DeepLinkHandler {
-    private const val WEB_ORIGIN = "https://twiggy-genie-three-omega.vercel.app"
+    private const val WEB_ORIGIN = "https://twiggy-genie-alpha-six.vercel.app"
 
     fun resolveTargetUrl(intent: Intent?): String {
         val data: Uri = intent?.data ?: return WEB_ORIGIN
