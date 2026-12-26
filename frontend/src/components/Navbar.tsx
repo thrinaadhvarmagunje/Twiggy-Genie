@@ -173,15 +173,19 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            <Link
-              to="/genie"
+            <button
+              type="button"
+              onClick={() => {
+                if (location.pathname === "/genie") return;
+                window.dispatchEvent(new CustomEvent("twiggy:toggle-genie"));
+              }}
               className={`hidden md:flex items-center gap-2 hover:text-[#FC8019] transition whitespace-nowrap ${
                 location.pathname === "/genie" ? "text-[#FC8019]" : ""
               }`}
             >
               <Sparkles className="w-[18px] h-[18px]" />
               <span>Genie AI</span>
-            </Link>
+            </button>
 
             <Link
               to="/partner"

@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   Bot,
   ChevronDown,
   ChevronRight,
   LocateFixed,
+  Maximize2,
   Mic,
   MicOff,
   Send,
@@ -15,6 +16,7 @@ import {
   Volume2,
   VolumeX,
   Wrench,
+  X,
 } from "lucide-react";
 import { Navbar } from "../components/Navbar";
 import { OrderTrackingCard } from "../components/OrderTrackingCard";
@@ -75,7 +77,12 @@ type SpeechRecognitionLike = {
   stop: () => void;
 };
 
-export const GeniePage: React.FC = () => {
+interface GeniePageProps {
+  embedded?: boolean;
+  onClose?: () => void;
+}
+
+export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose }) => {
   const { user, openAuthModal, liveCoords, gpsLoading, enableLiveLocation } = useAuth();
   const { cart, setCartDirect, setCheckoutOpen, showToast } = useCart();
   const { watchOrdersNow } = useOrderNotifications();
@@ -427,77 +434,99 @@ export const GeniePage: React.FC = () => {
     );
   };
 
-  return (
-    <div className="min-h-[100dvh] bg-[#F8F8FA] flex flex-col pb-16 md:pb-0">
-      <Navbar />
-
-      <div className="flex-1 max-w-7xl w-full mx-auto px-2 sm:px-6 py-2 sm:py-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-        {/* LEFT: Streaming Genie Chat */}
-        <section className="lg:col-span-8 bg-white rounded-2xl sm:rounded-3xl shadow-card border border-gray-100 flex flex-col h-[calc(100dvh-146px)] md:h-[calc(100vh-130px)] min-h-[420px] overflow-hidden">
-          {/* Chat Header */}
-          <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-orange-50/70 to-white">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#FC8019] to-[#E05300] text-white flex items-center justify-center shadow">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <div>
-                <h1 className="font-extrabold text-base text-[#02060C] leading-none">
-                  Twiggy Genie AI
-                </h1>
-                <p className="text-[11px] text-gray-500 mt-0.5 flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#1BA672]" />
-                  Uses same 8 MCP tools • Voice + Hinglish ready
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                onClick={async () => {
-                  const err = await enableLiveLocation();
-                  if (err) showToast(err, "warn");
-                  else showToast("Live GPS enabled for Genie suggestions!", "ok");
-                }}
-                disabled={gpsLoading}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition ${
-                  liveCoords
-                    ? "bg-emerald-50 border-emerald-300 text-[#1BA672]"
-                    : "bg-white border-gray-200 text-gray-600 hover:border-[#1BA672]"
-                }`}
-              >
-                <LocateFixed className={`w-3.5 h-3.5 ${gpsLoading ? "animate-spin" : ""}`} />
-                <span>{liveCoords ? "GPS Live" : "Use GPS"}</span>
-              </button>
-              <select
-                value={voiceLang}
-                onChange={(e) => setVoiceLang(e.target.value as "auto" | "en-IN" | "hi-IN" | "te-IN")}
-                className="px-2 py-1.5 rounded-xl text-xs font-bold border border-gray-200 bg-white text-gray-600"
-                title="Voice recognition language (Auto detects mixed English/Hindi/Telugu)"
-              >
-                <option value="auto">Auto Mix</option>
-                <option value="en-IN">EN-IN</option>
-                <option value="hi-IN">Hindi</option>
-                <option value="te-IN">Telugu</option>
-              </select>
-              {detectedLangBadge && (
-                <span className="px-2 py-1 rounded-full bg-orange-50 text-[#FC8019] text-[10px] font-extrabold uppercase border border-orange-200">
-                  {detectedLangBadge}
-                </span>
-              )}
-              <button
-                onClick={() => setVoiceEnabled((v) => !v)}
-                title="Toggle voice replies (TTS)"
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
-                  voiceEnabled
-                    ? "bg-orange-50 border-[#FC8019] text-[#FC8019]"
-                    : "bg-white border-gray-200 text-gray-500"
-                }`}
-              >
-                {voiceEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                <span>{voiceEnabled ? "Voice On" : "Voice Off"}</span>
-              </button>
-            </div>
+  const chatCard = (
+    <section
+      className={
+        embedded
+          ? "bg-white flex flex-col h-full w-full overflow-hidden"
+          : "lg:col-span-8 bg-white rounded-2xl sm:rounded-3xl shadow-card border border-gray-100 flex flex-col h-[calc(100dvh-146px)] md:h-[calc(100vh-130px)] min-h-[420px] overflow-hidden"
+      }
+    >
+      {/* Chat Header */}
+      <div className="px-4 sm:px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-2 bg-gradient-to-r from-orange-50/70 to-white shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-br from-[#FC8019] to-[#E05300] text-white flex items-center justify-center shadow shrink-0">
+            <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
+          <div className="min-w-0">
+            <h1 className="font-extrabold text-sm sm:text-base text-[#02060C] leading-none truncate">
+              Twiggy Genie AI
+            </h1>
+            <p className="text-[10px] sm:text-[11px] text-gray-500 mt-0.5 flex items-center gap-1 truncate">
+              <ShieldCheck className="w-3 h-3 text-[#1BA672] shrink-0" />
+              MCP tools • Voice + Hinglish
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+          {!embedded && (
+            <button
+              onClick={async () => {
+                const err = await enableLiveLocation();
+                if (err) showToast(err, "warn");
+                else showToast("Live GPS enabled for Genie suggestions!", "ok");
+              }}
+              disabled={gpsLoading}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition ${
+                liveCoords
+                  ? "bg-emerald-50 border-emerald-300 text-[#1BA672]"
+                  : "bg-white border-gray-200 text-gray-600 hover:border-[#1BA672]"
+              }`}
+            >
+              <LocateFixed className={`w-3.5 h-3.5 ${gpsLoading ? "animate-spin" : ""}`} />
+              <span>{liveCoords ? "GPS Live" : "Use GPS"}</span>
+            </button>
+          )}
+          <select
+            value={voiceLang}
+            onChange={(e) => setVoiceLang(e.target.value as "auto" | "en-IN" | "hi-IN" | "te-IN")}
+            className="px-2 py-1.5 rounded-xl text-[11px] font-bold border border-gray-200 bg-white text-gray-600"
+            title="Voice recognition language (Auto detects mixed English/Hindi/Telugu)"
+          >
+            <option value="auto">Auto</option>
+            <option value="en-IN">EN</option>
+            <option value="hi-IN">HI</option>
+            <option value="te-IN">TE</option>
+          </select>
+          {!embedded && detectedLangBadge && (
+            <span className="px-2 py-1 rounded-full bg-orange-50 text-[#FC8019] text-[10px] font-extrabold uppercase border border-orange-200">
+              {detectedLangBadge}
+            </span>
+          )}
+          <button
+            onClick={() => setVoiceEnabled((v) => !v)}
+            title="Toggle voice replies (TTS)"
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition ${
+              voiceEnabled
+                ? "bg-orange-50 border-[#FC8019] text-[#FC8019]"
+                : "bg-white border-gray-200 text-gray-500"
+            }`}
+          >
+            {voiceEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            {!embedded && <span>{voiceEnabled ? "Voice On" : "Voice Off"}</span>}
+          </button>
+          {embedded && (
+            <>
+              <Link
+                to="/genie"
+                onClick={onClose}
+                title="Open full page"
+                className="p-1.5 rounded-xl border border-gray-200 text-gray-500 hover:text-[#FC8019] hover:border-orange-200 transition"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </Link>
+              <button
+                onClick={onClose}
+                title="Close Genie AI"
+                className="p-1.5 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-100 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
 
           {/* Messages */}
           <div ref={scrollRef} className="flex-1 overflow-y-auto p-5 space-y-5">
@@ -765,6 +794,19 @@ export const GeniePage: React.FC = () => {
             </button>
           </form>
         </section>
+  );
+
+  if (embedded) {
+    return chatCard;
+  }
+
+  return (
+    <div className="min-h-[100dvh] bg-[#F8F8FA] flex flex-col pb-16 md:pb-0">
+      <Navbar />
+
+      <div className="flex-1 max-w-7xl w-full mx-auto px-2 sm:px-6 py-2 sm:py-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+        {/* LEFT: Streaming Genie Chat */}
+        {chatCard}
 
         {/* RIGHT: Live Cart Panel + Active Tracker (desktop sidebar; mobile uses bottom Cart tab!) */}
         <aside className="hidden lg:block lg:col-span-4 space-y-5">
