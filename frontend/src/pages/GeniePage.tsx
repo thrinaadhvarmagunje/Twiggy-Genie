@@ -96,10 +96,25 @@ export const GeniePage: React.FC = () => {
   const [voiceLang, setVoiceLang] = useState<"auto" | "en-IN" | "hi-IN" | "te-IN">("auto");
   const [detectedLangBadge, setDetectedLangBadge] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const [latestOrder, setLatestOrder] = useState<Order | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const sentInitialRef = useRef(false);
+  const voiceEnabledRef = useRef(false);
+  const streamingRef = useRef(false);
+  const startListeningRef = useRef<() => void>(() => {});
+  const sendMessageRef = useRef<(t?: string) => void>(() => {});
+  const speakTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    voiceEnabledRef.current = voiceEnabled;
+  }, [voiceEnabled]);
+
+  useEffect(() => {
+    streamingRef.current = streaming;
+  }, [streaming]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -120,16 +135,28 @@ export const GeniePage: React.FC = () => {
     return "en-IN";
   };
 
-  const speakText = (text: string, detected?: string) => {
-    if (!voiceEnabled || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const clean = text.replace(/[*_`#]/g, "");
-    const utter = new SpeechSynthesisUtterance(clean);
-    utter.lang = voiceLang === "auto" ? langToBcp47(detected) : voiceLang;
-    window.speechSynthesis.speak(utter);
+  const stopListening = () => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    recognitionRef.current = null;
+    setListening(false);
   };
 
-  const toggleVoiceInput = () => {
+  const stopSpeaking = () => {
+    if (speakTimerRef.current) {
+      window.clearTimeout(speakTimerRef.current);
+      speakTimerRef.current = null;
+    }
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeaking(false);
+  };
+
+  const startListening = () => {
     const w = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionLike;
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
@@ -139,36 +166,139 @@ export const GeniePage: React.FC = () => {
       alert("Voice input is not supported in this browser. Try Chrome or Edge!");
       return;
     }
-    if (listening) {
-      recognitionRef.current?.stop();
+    // Always stop previous session & TTS first so mic never records the AI's own voice
+    stopSpeaking();
+    stopListening();
+
+    try {
+      const rec = new SR();
+      rec.lang = voiceLang === "auto" ? "en-IN" : voiceLang;
+      rec.interimResults = false;
+      let capturedTranscript = "";
+
+      rec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript?.trim() || "";
+        if (transcript) {
+          capturedTranscript = transcript;
+          setInput(transcript);
+          setVoiceStatus(`Heard: "${transcript}"`);
+          // Auto-send immediately without requiring a manual Send tap!
+          window.setTimeout(() => {
+            sendMessageRef.current(transcript);
+          }, 80);
+        }
+      };
+
+      rec.onerror = () => {
+        setListening(false);
+        recognitionRef.current = null;
+        if (!capturedTranscript) {
+          setVoiceStatus("Didn't catch that — tap mic to speak again.");
+        }
+      };
+
+      rec.onend = () => {
+        setListening(false);
+        recognitionRef.current = null;
+        if (!capturedTranscript && !streamingRef.current) {
+          setVoiceStatus(null);
+        }
+      };
+
+      recognitionRef.current = rec;
+      setListening(true);
+      setVoiceStatus("Listening... speak now");
+      rec.start();
+    } catch {
       setListening(false);
-      return;
+      setVoiceStatus("Tap mic to speak again.");
     }
-    const rec = new SR();
-    // Auto mode uses en-IN which handles English + Romanized Hinglish/Tenglish smoothly on Chrome
-    rec.lang = voiceLang === "auto" ? "en-IN" : voiceLang;
-    rec.interimResults = false;
-    rec.onresult = (ev) => {
-      const transcript = ev.results?.[0]?.[0]?.transcript || "";
-      if (transcript) {
-        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+  };
+
+  useEffect(() => {
+    startListeningRef.current = startListening;
+  });
+
+  const speakText = (text: string, detected?: string) => {
+    if (!voiceEnabledRef.current || !("speechSynthesis" in window)) return;
+    stopListening();
+    stopSpeaking();
+    const clean = text
+      .replace(/[*_`#|>]/g, " ")
+      .replace(/\s{2,}/g, " ")
+      .trim()
+      .slice(0, 420);
+    if (!clean) return;
+
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.lang = voiceLang === "auto" ? langToBcp47(detected) : voiceLang;
+    utter.rate = 1.03;
+
+    let resumed = false;
+    const afterSpeech = () => {
+      if (resumed) return;
+      resumed = true;
+      setSpeaking(false);
+      if (speakTimerRef.current) {
+        window.clearTimeout(speakTimerRef.current);
+        speakTimerRef.current = null;
+      }
+      // Interactive hands-free loop: auto re-open Mic after AI finishes replying!
+      if (voiceEnabledRef.current) {
+        setVoiceStatus("Your turn — listening...");
+        window.setTimeout(() => {
+          if (voiceEnabledRef.current && !streamingRef.current) {
+            startListeningRef.current();
+          }
+        }, 450);
+      } else {
+        setVoiceStatus(null);
       }
     };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
-    recognitionRef.current = rec;
-    setListening(true);
-    rec.start();
+
+    utter.onstart = () => {
+      setSpeaking(true);
+      setVoiceStatus("Speaking... (tap mic to interrupt)");
+    };
+    utter.onend = afterSpeech;
+    utter.onerror = afterSpeech;
+    // Safety fallback timer in case Android Chrome fails to emit `onend`
+    const estMs = Math.min(20000, Math.max(3500, clean.length * 75));
+    speakTimerRef.current = window.setTimeout(afterSpeech, estMs);
+    window.speechSynthesis.speak(utter);
   };
+
+  const toggleVoiceInput = () => {
+    if (listening) {
+      stopListening();
+      setVoiceStatus(null);
+      return;
+    }
+    // Tapping mic naturally activates interactive voice replies too!
+    if (!voiceEnabled) {
+      setVoiceEnabled(true);
+      voiceEnabledRef.current = true;
+    }
+    startListening();
+  };
+
+  useEffect(() => {
+    return () => {
+      stopListening();
+      stopSpeaking();
+    };
+  }, []);
 
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
-    if (!text || streaming) return;
+    if (!text || streamingRef.current) return;
     if (!user) {
       openAuthModal();
       return;
     }
+    stopListening();
     setInput("");
+    setVoiceStatus(null);
 
     const userMsg: ChatMsg = { id: `u_${Date.now()}`, role: "user", content: text };
     const assistantId = `a_${Date.now()}`;
@@ -279,6 +409,10 @@ export const GeniePage: React.FC = () => {
       setStreaming(false);
     }
   };
+
+  useEffect(() => {
+    sendMessageRef.current = sendMessage;
+  });
 
   const renderMarkdownLite = (text: string) => {
     const parts = text.split(/(\*\*[^*]+\*\*)/g);
@@ -564,6 +698,36 @@ export const GeniePage: React.FC = () => {
               </button>
             ))}
           </div>
+
+          {/* Live Interactive Voice Status Pill */}
+          {(listening || speaking || voiceStatus) && (
+            <div className="px-4 py-1.5 bg-orange-50 border-t border-orange-100 flex items-center justify-between text-[11px] font-bold text-[#FC8019]">
+              <span className="flex items-center gap-1.5 truncate">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    listening
+                      ? "bg-red-500 animate-pulse"
+                      : speaking
+                        ? "bg-[#1BA672] animate-pulse"
+                        : "bg-[#FC8019]"
+                  }`}
+                />
+                <span className="truncate">{voiceStatus}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  stopListening();
+                  stopSpeaking();
+                  setVoiceEnabled(false);
+                  setVoiceStatus(null);
+                }}
+                className="text-gray-500 hover:text-red-600 ml-2 shrink-0"
+              >
+                Stop Voice
+              </button>
+            </div>
+          )}
 
           {/* Input Bar with Voice Mic (large 44px mobile touch targets & no iOS zoom) */}
           <form
