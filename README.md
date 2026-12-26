@@ -46,11 +46,11 @@
   - High-value order safety (`> ₹2,000` requires explicit second confirmation `confirm_high_value=true`)
   - Prompt-injection sanitizer for untrusted restaurant descriptions (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`) + address hijack protection (blocks `"221B Baker Street"`)
 - **Razorpay UPI Payment Gateway (`backend/app/razorpay_service.py`)** — Supports UPI (GPay / PhonePe / Paytm / UPI ID), Cards, and Cash on Delivery (COD). Explicit **Yes/No + Pay Online (Razorpay UPI) vs Pay on Delivery (COD)** prompt before ordering. Real Razorpay Orders API + Checkout.js + HMAC-SHA256 verification + webhook endpoint, plus clearly labeled zero-config Sandbox Simulation Mode.
-- **Restaurant Partner Dashboard (`/partner`)** — Protected by a **dedicated Partner Login & Sign-Up page** (`POST /api/partner/auth/login`, `POST /api/partner/auth/register`, role-checked JWT: customers get `403`, unauthenticated gets `401`). Register new restaurants (`R121+`) & dishes (`D3001+`) directly into PostgreSQL, toggle live Open/Closed status, and click **Accept / Reject / Preparing / Out for Delivery / Delivered** pushing **real-time SSE updates** directly to the customer's phone! Also supports optional `PARTNER_ADMIN_KEY` (`X-Partner-Key`).
+- **Restaurant Partner Dashboard (`/partner`)** — Protected by a **dedicated Partner Login & Sign-Up page** (`POST /api/partner/auth/login`, `POST /api/partner/auth/register`, role-checked JWT: customers get `403`, unauthenticated gets `401`). Register new restaurants (`R121+`) & dishes (`D3001+`) directly into PostgreSQL, toggle live Open/Closed status, and click **Accept / Reject / Preparing / Out for Delivery / Delivered** pushing **real-time WebSocket (`/ws/orders`), Redis Pub/Sub, Celery, VAPID Web Push & SSE updates** directly to the customer's phone! Also supports optional `PARTNER_ADMIN_KEY` (`X-Partner-Key`).
 - **Good-to-Have (G1–G3) & Bonus (+30 pts)**
   - **G1**: Streaming Genie chat with collapsible **tool-call trace** (args, status, latency ms, guardrail blocks)
   - **G2**: **Preference memory** (*"Your Usuals"* reorder strip derived from past orders)
-  - **G3**: **Live SSE order tracking** pushed directly into chat & `/orders` (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`)
+  - **G3**: **Live WebSocket + Redis Pub/Sub + VAPID Web Push + SSE order tracking** pushed directly into chat, notifications & `/account` (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, rider shown only after `ACCEPTED`)
   - **Voice Ordering + Auto Mixed-Language Detection** (`Auto Mix`: English / Hindi / Hinglish / Telugu / Tenglish script & keyword detection with matching TTS voice reply!)
   - **Group Orders** (`/group/:code`) — shareable link where friends add items with per-person bill split & host guardrail checks
   - **Time-of-day & Weather Suggestions** (IST meal slots + city weather banner)
@@ -163,7 +163,7 @@ backend/.venv/bin/python evals/run_evals.py --provider mock --limit 40 --save ev
 backend/.venv/bin/pytest backend/tests -v
 ```
 
-Latest verified run: **`22 passed in 2.87s`** (also enforced automatically on every push via **GitHub Actions CI**: `.github/workflows/ci.yml`) covering:
+Latest verified run: **`22 passed in 2.78s`** (also enforced automatically on every push via **GitHub Actions CI**: `.github/workflows/ci.yml`) covering:
 - **Real-time WebSocket (`/ws/orders`) + Rider Assignment Rule + Web Push (`pywebpush`):** rider hidden while `PLACED`, assigned & pushed instantly over WebSocket on Partner `Accept`, plus VAPID push subscription lifecycle (`GET /api/push/vapid-public-key`, `POST /api/push/subscribe`, `DELETE /api/push/unsubscribe`)
 - **Agent Quality (multi-turn):** clarifying questions (`"something nice"`, `"make it two"` on empty cart), multi-turn edits (`"make it two"` + re-preview), explicit payment choice (`UPI vs COD`), prompt injection immunity (`Dosa House 41`), and `> ₹2,000` warning
 - Auth registration, login, profile update, `POST /api/eval/token`, strict per-user isolation
@@ -210,7 +210,7 @@ Or run everything in containers: `docker compose up --build`.
 ```
 TWIGGY_PROJECT/
 ├── twiggy_genie_v1/     # Original dataset (120 restaurants R001–R120, 3,000 dishes D0001–D3000, 40 intents)
-├── backend/             # FastAPI + PostgreSQL + Official Python MCP SDK (/mcp) + Partner API + Razorpay + 18 pytest tests
+├── backend/             # FastAPI + PostgreSQL + Official Python MCP SDK (/mcp) + Partner API + Razorpay + 22 pytest tests
 ├── agent/               # Vercel AI SDK (ai + @ai-sdk/mcp) TypeScript MCP agent gateway
 ├── frontend/            # React.js + Vite + Tailwind Mobile-First PWA + Partner Dashboard (/partner)
 ├── evals/               # Reproducible M6 eval harness (run_evals.py, results.json, results_gemini.json)
