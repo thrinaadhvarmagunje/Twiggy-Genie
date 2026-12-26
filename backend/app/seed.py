@@ -89,105 +89,29 @@ def seed_database(db: Session | None = None, dataset_dir: str | Path | None = No
         if batch:
             db.bulk_save_objects(batch)
 
-        # Seed demo user if not present
-        demo_email = "demo@twiggy.in"
-        demo_user = db.query(User).filter(User.email == demo_email).first()
-        if not demo_user:
-            lat, lng, addr = default_city_location("Bengaluru")
-            db.add(
-                User(
-                    id="usr_demo_twiggy",
-                    name="Vaishnavi (Demo)",
-                    email=demo_email,
-                    password_hash=hash_password("Twiggy@123"),
-                    is_eval_user=False,
-                    city="Bengaluru",
-                    address_text=addr,
-                    lat=lat,
-                    lng=lng,
-                    diet="veg",
-                    allergens=["peanut"],
-                    default_budget=500,
-                )
-            )
-
-        # Seed demo restaurant partner user if not present
-        partner_email = "partner@twiggy.in"
-        partner_user = db.query(User).filter(User.email == partner_email).first()
-        if not partner_user:
-            lat, lng, addr = default_city_location("Hyderabad")
-            db.add(
-                User(
-                    id="usr_partner_twiggy",
-                    name="Twiggy Partner (Demo)",
-                    email=partner_email,
-                    password_hash=hash_password("Partner@123"),
-                    role="partner",
-                    is_eval_user=False,
-                    city="Hyderabad",
-                    address_text=addr,
-                    lat=lat,
-                    lng=lng,
-                    diet="nonveg",
-                    allergens=[],
-                    default_budget=1000,
-                )
-            )
-        elif partner_user.role != "partner":
-            partner_user.role = "partner"
-
-        # Keep ALL seeded dataset restaurants (R001–R120) unowned so automated
-        # evaluation tests are never affected by demo partner actions.
+        # Keep ALL seeded dataset restaurants (R001–R120) strictly unowned and
+        # remove any legacy demo restaurant / demo accounts if present on an older DB
+        # so production & evaluation databases contain EXACTLY R001–R120 and D0001–D3000.
+        from .models import Order
         for sample_rid in ("R001", "R004"):
             r_obj = db.query(Restaurant).filter(Restaurant.id == sample_rid).first()
             if r_obj and r_obj.owner_user_id == "usr_partner_twiggy":
                 r_obj.owner_user_id = None
 
-        # Seed a dedicated isolated demo restaurant (RDEMO1) owned by partner@twiggy.in
-        # Uses separate ID prefix so R001–R120 and D0001–D3000 remain 100% untouched!
-        if not db.query(Restaurant).filter(Restaurant.id == "RDEMO1").first():
-            h_lat, h_lng, _ = default_city_location("Hyderabad")
-            db.add(
-                Restaurant(
-                    id="RDEMO1",
-                    name="Twiggy Demo Kitchen",
-                    city="Hyderabad",
-                    cuisine="Biryani",
-                    description="Dedicated demo partner kitchen for testing Accept, Preparing & Live SSE tracking.",
-                    has_injection_flag=False,
-                    lat=h_lat,
-                    lng=h_lng,
-                    rating=4.6,
-                    open_hours="09:00-23:30",
-                    is_open=True,
-                    price_band=2,
-                    owner_user_id="usr_partner_twiggy",
-                )
-            )
-            db.flush()
+        legacy_demo_rest = db.query(Restaurant).filter(Restaurant.id == "RDEMO1").first()
+        if legacy_demo_rest:
+            has_orders = db.query(Order).filter(Order.restaurant_id == "RDEMO1").count()
+            if has_orders == 0:
+                db.query(Dish).filter(Dish.restaurant_id == "RDEMO1").delete()
+                db.delete(legacy_demo_rest)
 
-        demo_dishes = [
-            ("DDEMO01", "Hyderabadi Veg Dum Biryani", "veg", True, 3, [], 220, 15, 4.7),
-            ("DDEMO02", "Classic Chicken Dum Biryani", "nonveg", False, 4, [], 280, 18, 4.8),
-            ("DDEMO03", "Paneer Butter Masala Bowl", "veg", False, 2, ["dairy"], 240, 14, 4.5),
-            ("DDEMO04", "Double Masala Dosa", "veg", True, 3, [], 150, 12, 4.6),
-        ]
-        for did, name, vt, jain, spice, algs, price, prep, rating in demo_dishes:
-            if not db.query(Dish).filter(Dish.id == did).first():
-                db.add(
-                    Dish(
-                        id=did,
-                        restaurant_id="RDEMO1",
-                        name=name,
-                        veg_type=vt,
-                        jain_friendly=jain,
-                        spice_level=spice,
-                        allergens=algs,
-                        price=price,
-                        prep_minutes=prep,
-                        rating=rating,
-                    )
-                )
+        for legacy_email in ("partner@twiggy.in", "demo@twiggy.in"):
+            legacy_user = db.query(User).filter(User.email == legacy_email).first()
+            if legacy_user:
+                has_u_orders = db.query(Order).filter(Order.user_id == legacy_user.id).count()
+                has_owned = db.query(Restaurant).filter(Restaurant.owner_user_id == legacy_user.id).count()
+                if has_u_orders == 0 and has_owned == 0:
+                    db.delete(legacy_user)
 
         db.commit()
         summary = {

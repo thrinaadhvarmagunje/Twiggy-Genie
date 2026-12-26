@@ -53,7 +53,7 @@ def verify_partner_auth(
         return user
     raise HTTPException(
         status_code=401,
-        detail="Partner authentication required. Sign in at /partner (demo: partner@twiggy.in / Partner@123).",
+        detail="Partner authentication required. Sign in or register a partner account at /partner.",
     )
 
 

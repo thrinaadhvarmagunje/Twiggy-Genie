@@ -13,7 +13,6 @@ export const ProfileModal: React.FC = () => {
     closeAuthModal,
     login,
     register,
-    loginDemo,
     updateProfile,
     logout,
   } = useAuth();
@@ -147,23 +146,6 @@ export const ProfileModal: React.FC = () => {
                 <p className="text-xs text-gray-500">Sign in for personalized diet & allergen safety</p>
               </div>
             </div>
-
-            <button
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  await loginDemo();
-                  showToast("Signed in as Demo User (veg, peanut-free)!", "ok");
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : "Demo login failed");
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className="w-full py-2.5 mb-4 rounded-xl bg-orange-50 border border-[#FC8019]/40 text-[#FC8019] font-bold text-sm hover:bg-orange-100 transition"
-            >
-              ⚡ Quick 1-Click Demo Login (demo@twiggy.in)
-            </button>
 
             <div className="grid grid-cols-2 gap-1 p-1 bg-gray-100 rounded-xl mb-4">
               <button

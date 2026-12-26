@@ -1,16 +1,36 @@
-def test_websocket_live_order_notification_on_partner_accept(client, eval_token):
-    # 1. Partner logs in & owns RDEMO1 (Twiggy Demo Kitchen)
-    p_login = client.post(
-        "/api/partner/auth/login",
-        json={"email": "partner@twiggy.in", "password": "Partner@123"},
-    )
-    assert p_login.status_code == 200
-    ph = {"Authorization": f"Bearer {p_login.json()['token']}"}
+import uuid
 
-    # 2. Customer orders veg biryani DDEMO01 from Twiggy Demo Kitchen (RDEMO1)
+
+def test_websocket_live_order_notification_on_partner_accept(client, eval_token):
+    # 1. Register a fresh isolated partner, restaurant & dish (keeps R001–R120 untouched!)
+    p_email = f"ws_partner_{uuid.uuid4().hex[:8]}@test.local"
+    p_reg = client.post(
+        "/api/partner/auth/register",
+        json={"owner_name": "WS Test Partner", "email": p_email, "password": "Password@123", "city": "Hyderabad"},
+    )
+    assert p_reg.status_code == 200
+    ph = {"Authorization": f"Bearer {p_reg.json()['token']}"}
+
+    rest = client.post(
+        "/api/partner/restaurants",
+        json={"name": "Live WS Kitchen", "city": "Hyderabad", "cuisine": "Biryani", "lat": 17.386, "lng": 78.485, "price_band": 2},
+        headers=ph,
+    )
+    assert rest.status_code == 200
+    rest_id = rest.json()["id"]
+
+    dish = client.post(
+        f"/api/partner/restaurants/{rest_id}/dishes",
+        json={"name": "Hyderabadi Veg Dum Biryani", "veg_type": "veg", "jain_friendly": True, "spice_level": 3, "price": 220, "prep_minutes": 15, "allergens": []},
+        headers=ph,
+    )
+    assert dish.status_code == 200
+    dish_id = dish.json()["id"]
+
+    # 2. Customer orders veg biryani from that restaurant
     cust_tok, _ = eval_token(diet="veg", allergens=[], city="Hyderabad", budget=500)
     ch = {"Authorization": f"Bearer {cust_tok}"}
-    assert client.post("/api/cart/items", json={"dish_id": "DDEMO01", "quantity": 1}, headers=ch).status_code == 200
+    assert client.post("/api/cart/items", json={"dish_id": dish_id, "quantity": 1}, headers=ch).status_code == 200
     conf_id = client.post("/api/orders/preview", json={}, headers=ch).json()["confirmation_id"]
     order = client.post("/api/orders/place", json={"confirmation_id": conf_id}, headers=ch).json()
     order_id = order["order_id"]
@@ -35,7 +55,7 @@ def test_websocket_live_order_notification_on_partner_accept(client, eval_token)
         assert event["type"] == "order_status"
         assert event["data"]["order_id"] == order_id
         assert event["data"]["status"] == "ACCEPTED"
-        assert event["data"]["restaurant_name"] == "Twiggy Demo Kitchen"
+        assert event["data"]["restaurant_name"] == "Live WS Kitchen"
         assert event["data"]["rider_name"] is not None
         assert event["data"]["rider_phone"] is not None
 

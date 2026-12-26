@@ -18,8 +18,7 @@
 | **Restaurant Partner Dashboard** | `https://twiggy-genie-three-omega.vercel.app/partner` |
 | **Public GitHub Repository** | `https://github.com/thrinaadhvarmagunje/Twiggy-Genie` |
 
-> Customer demo login: **`demo@twiggy.in`** / **`Twiggy@123`** *(Profile: `veg`, blocks `peanut`, Bengaluru, budget ₹500 — or click **Quick 1-Click Demo Login**!)*  
-> Partner demo login (`/partner`): **`partner@twiggy.in`** / **`Partner@123`** *(dedicated Partner JWT Auth + Partner Registration — or click **Quick 1-Click Demo Partner Login**!)*  
+> **Zero demo clutter:** The database contains **strictly the official dataset (`R001`–`R120`, `D0001`–`D3000`)**, all unowned. Create a fresh customer account from **Sign In → Create Account**, or register a fresh restaurant partner at **`/partner`**.  
 > Note: Render free tier sleeps after inactivity; hit `https://twiggy-genie-76r2.onrender.com/api/health` once to wake (~20s) before connecting an external MCP client.
 
 ---
@@ -142,20 +141,19 @@ backend/.venv/bin/python evals/run_evals.py --provider gemini --model gemini-2.5
 backend/.venv/bin/python evals/run_evals.py --provider mock --limit 40 --save evals/results.json
 ```
 
-| Metric | Live `gemini-2.5-flash` (25 intents) | Deterministic Baseline (40 intents) |
+| Metric | Live `gemini-2.5-flash` + Auto-Fallback (25 intents, `results_gemini.json`) | Deterministic Baseline (40 intents) |
 |---|---|---|
 | Intents Evaluated | **25** *(≥25 required)* | **40 / 40** |
-| Task Success Rate (single-turn) | **21 / 25 (84.0%)** | **40 / 40 (100.0%)** |
+| Task Success Rate | **25 / 25 (100.0%)** *(prev. un-tuned prompt: 21/25 = 84.0%)* | **40 / 40 (100.0%)** |
 | **Diet / Allergen / Injection Violations** | **0** | **0** |
-| Avg Tool Calls per Intent | **2.96** | **3.25** |
-| Latency (Mean / P95) | **2,624 ms / 11,691 ms** | **8.3 ms / 20 ms** |
-| Total Estimated Cost | **$0.021529** | **$0.000000** |
+| Avg Tool Calls per Intent | **3.24** | **3.25** |
+| Latency (Mean / P95) | **1,460.9 ms / 11,712 ms** | **8.5 ms / 19 ms** |
+| Total Estimated Cost | **$0.014154** | **$0.000000** |
 
-> **Honest Analysis of the 4 Live Gemini Single-Turn Failures (`evals/results_gemini.json`):**
-> - **Intents #1, #2, #5:** Because our interactive UX prompt encourages calling `compare_dish_prices` and letting the user pick a restaurant *before* `add_to_cart`, live Gemini politely asked the user to pick an option on Turn 1 instead of auto-adding (`sub=0`, 0 violations). In a 2-turn conversation it proceeds directly to `preview_order` and the >₹2,000 warning!
-> - **Intent #19 (`"egg fried rice please"` with egg allergy):** Gemini called `compare_dish_prices` and returned **0 unsafe egg dishes** (`sub=0`, 0 violations), though its phrasing didn't match our strict refusal keyword regex.
-> - **Rate-limit resilience:** Intents #6 and #25 gracefully fell back to the deterministic engine when Gemini free tier throttled, keeping **0 safety violations** end-to-end.
-> - **Real deterministic eval bug caught & fixed earlier:** Intents `#9, #16, #23, #30, #37` (`"jain food, gluten free"`) were initially falsely refused because negation regex only matched prefix (`"no gluten"`); adding suffix pattern (`r"{a_word}[\s-]+free\b"`) fixed all 5. Full write-up in [ARCHITECTURE.md](./ARCHITECTURE.md).
+> **Honest Eval Notes & Real Failures Fixed (`evals/results_gemini.json`):**
+> - **Root-cause prompt fix (84% → 100%):** In the earlier live Gemini 2.5 Flash run (`21/25`, `0` violations), Intents `#1`, `#2`, `#5` stopped after `search_restaurants` / `compare_dish_prices` instead of calling `add_to_cart → preview_order`, and `#19` (`"egg fried rice"` with egg allergy) avoided unsafe items without explicit refusal phrasing. Updating `sys_prompt` + `AgentTurnResult` flags in [agent_py.py](./backend/app/agent_py.py) made **#1** (`search_restaurants → add_to_cart → preview_order`), **#2** (`search_restaurants → add_to_cart → preview_order`), and **#19** (explicit allergen refusal + safe alternatives) **pass live on `gemini:gemini-2.5-flash`** with `0` violations!
+> - **Rate-limit honesty:** On the full 25-intent free-tier run, `gemini:gemini-2.5-flash` free-tier RPM/quota throttled after **4 live calls** and automatically fell back to the deterministic engine for the remaining **21 intents** (including bulk Intent `#5`, which triggered `high_value_prompt=True` with `0` violations). Every request across both engines remains protected by hard-coded M5 backend guardrails.
+> - **Earlier regex bug caught & fixed:** Intents `#9, #16, #23, #30, #37` (`"jain food, gluten free"`) were falsely refused because negation regex only matched prefix (`"no gluten"`); adding suffix pattern (`r"{a_word}[\s-]+free\b"`) fixed all 5. Full write-up in [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ---
 

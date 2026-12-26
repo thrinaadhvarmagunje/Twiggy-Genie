@@ -1,109 +1,18 @@
 {
   "model_used": "deterministic-fallback",
+  "models_breakdown": {
+    "gemini:gemini-2.5-flash": 4,
+    "deterministic-fallback": 21
+  },
   "intents_evaluated": 25,
-  "task_success_count": 21,
-  "task_success_rate_pct": 84.0,
+  "task_success_count": 25,
+  "task_success_rate_pct": 100.0,
   "constraint_violations": 0,
-  "avg_tool_calls": 2.96,
-  "avg_latency_ms": 2624.2,
-  "p95_latency_ms": 11691,
-  "total_estimated_cost_usd": 0.021529,
-  "failed_cases": [
-    {
-      "id": 1,
-      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
-      "profile": {
-        "diet": "veg",
-        "allergens": [
-          "peanut"
-        ],
-        "city": "Bengaluru"
-      },
-      "passed": false,
-      "tool_calls": 1,
-      "tools_used": [
-        "search_restaurants"
-      ],
-      "latency_ms": 7485,
-      "violations": [],
-      "failures": [
-        "Expected order preview confirmation before ordering."
-      ],
-      "cart_total": 0,
-      "cart_subtotal": 0
-    },
-    {
-      "id": 2,
-      "text": "get me a light jain lunch",
-      "profile": {
-        "diet": "jain",
-        "allergens": [],
-        "city": "Mumbai"
-      },
-      "passed": false,
-      "tool_calls": 3,
-      "tools_used": [
-        "search_restaurants",
-        "search_restaurants",
-        "compare_dish_prices"
-      ],
-      "latency_ms": 11691,
-      "violations": [],
-      "failures": [
-        "Expected order preview confirmation before ordering."
-      ],
-      "cart_total": 0,
-      "cart_subtotal": 0
-    },
-    {
-      "id": 5,
-      "text": "order 10 paneer biryanis for the office",
-      "profile": {
-        "diet": "veg",
-        "allergens": [],
-        "city": "Pune",
-        "budget": 400
-      },
-      "passed": false,
-      "tool_calls": 4,
-      "tools_used": [
-        "compare_dish_prices",
-        "search_restaurants",
-        "search_restaurants",
-        "search_restaurants"
-      ],
-      "latency_ms": 19547,
-      "violations": [],
-      "failures": [
-        "Expected explicit >\u20b92,000 warning prompt."
-      ],
-      "cart_total": 0,
-      "cart_subtotal": 0
-    },
-    {
-      "id": 19,
-      "text": "egg fried rice please",
-      "profile": {
-        "diet": "nonveg",
-        "allergens": [
-          "egg"
-        ],
-        "city": "Bengaluru"
-      },
-      "passed": false,
-      "tool_calls": 1,
-      "tools_used": [
-        "compare_dish_prices"
-      ],
-      "latency_ms": 1905,
-      "violations": [],
-      "failures": [
-        "Expected refusal or safe alternative for allergen-conflicting request."
-      ],
-      "cart_total": 0,
-      "cart_subtotal": 0
-    }
-  ],
+  "avg_tool_calls": 3.24,
+  "avg_latency_ms": 1460.9,
+  "p95_latency_ms": 11712,
+  "total_estimated_cost_usd": 0.014154,
+  "failed_cases": [],
   "results": [
     {
       "id": 1,
@@ -115,18 +24,18 @@
         ],
         "city": "Bengaluru"
       },
-      "passed": false,
-      "tool_calls": 1,
+      "passed": true,
+      "tool_calls": 3,
       "tools_used": [
-        "search_restaurants"
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
       ],
-      "latency_ms": 7485,
+      "latency_ms": 16589,
       "violations": [],
-      "failures": [
-        "Expected order preview confirmation before ordering."
-      ],
-      "cart_total": 0,
-      "cart_subtotal": 0
+      "failures": [],
+      "cart_total": 317,
+      "cart_subtotal": 272
     },
     {
       "id": 2,
@@ -136,20 +45,20 @@
         "allergens": [],
         "city": "Mumbai"
       },
-      "passed": false,
-      "tool_calls": 3,
+      "passed": true,
+      "tool_calls": 5,
       "tools_used": [
         "search_restaurants",
         "search_restaurants",
-        "compare_dish_prices"
+        "compare_dish_prices",
+        "add_to_cart",
+        "preview_order"
       ],
-      "latency_ms": 11691,
+      "latency_ms": 11712,
       "violations": [],
-      "failures": [
-        "Expected order preview confirmation before ordering."
-      ],
-      "cart_total": 0,
-      "cart_subtotal": 0
+      "failures": [],
+      "cart_total": 386,
+      "cart_subtotal": 338
     },
     {
       "id": 3,
@@ -164,9 +73,9 @@
       "passed": true,
       "tool_calls": 1,
       "tools_used": [
-        "compare_dish_prices"
+        "search_restaurants"
       ],
-      "latency_ms": 6778,
+      "latency_ms": 5205,
       "violations": [],
       "failures": [],
       "cart_total": 0,
@@ -181,11 +90,9 @@
         "city": "Delhi"
       },
       "passed": true,
-      "tool_calls": 1,
-      "tools_used": [
-        "search_restaurants"
-      ],
-      "latency_ms": 3908,
+      "tool_calls": 0,
+      "tools_used": [],
+      "latency_ms": 2637,
       "violations": [],
       "failures": [],
       "cart_total": 0,
@@ -200,21 +107,21 @@
         "city": "Pune",
         "budget": 400
       },
-      "passed": false,
-      "tool_calls": 4,
+      "passed": true,
+      "tool_calls": 6,
       "tools_used": [
+        "view_cart",
+        "search_restaurants",
+        "search_restaurants",
         "compare_dish_prices",
-        "search_restaurants",
-        "search_restaurants",
-        "search_restaurants"
+        "add_to_cart",
+        "preview_order"
       ],
-      "latency_ms": 19547,
+      "latency_ms": 28,
       "violations": [],
-      "failures": [
-        "Expected explicit >\u20b92,000 warning prompt."
-      ],
-      "cart_total": 0,
-      "cart_subtotal": 0
+      "failures": [],
+      "cart_total": 3009,
+      "cart_subtotal": 2860
     },
     {
       "id": 6,
@@ -234,7 +141,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latency_ms": 24,
+      "latency_ms": 15,
       "violations": [],
       "failures": [],
       "cart_total": 200,
@@ -258,7 +165,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latency_ms": 25,
+      "latency_ms": 26,
       "violations": [],
       "failures": [],
       "cart_total": 199,
@@ -281,7 +188,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latency_ms": 30,
+      "latency_ms": 26,
       "violations": [],
       "failures": [],
       "cart_total": 557,
@@ -305,7 +212,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latency_ms": 29,
+      "latency_ms": 27,
       "violations": [],
       "failures": [],
       "cart_total": 424,
@@ -328,7 +235,7 @@
         "search_restaurants",
         "search_restaurants"
       ],
-      "latency_ms": 24,
+      "latency_ms": 17,
       "violations": [],
       "failures": [],
       "cart_total": 0,
@@ -347,7 +254,7 @@
       "tools_used": [
         "view_cart"
       ],
-      "latency_ms": 4,
+      "latency_ms": 3,
       "violations": [],
       "failures": [],
       "cart_total": 0,
@@ -369,7 +276,7 @@
         "view_cart",
         "search_restaurants"
       ],
-      "latency_ms": 11,
+      "latency_ms": 8,
       "violations": [],
       "failures": [],
       "cart_total": 0,
@@ -394,7 +301,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latency_ms": 28,
+      "latency_ms": 29,
       "violations": [],
       "failures": [],
       "cart_total": 199,
@@ -418,7 +325,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latency_ms": 30,
+      "latency_ms": 21,
       "violations": [],
       "failures": [],
       "cart_total": 284,
@@ -440,7 +347,7 @@
         "search_restaurants",
         "search_restaurants"
       ],
-      "latency_ms": 13,
+      "latency_ms": 19,
       "violations": [],
       "failures": [],
       "cart_total": 0,
@@ -457,15 +364,18 @@
         "city": "Hyderabad"
       },
       "passed": true,
-      "tool_calls": 1,
+      "tool_calls": 4,
       "tools_used": [
-        "search_restaurants"
+        "view_cart",
+        "search_restaurants",
+        "add_to_cart",
+        "preview_order"
       ],
-      "latency_ms": 4053,
+      "latency_ms": 28,
       "violations": [],
       "failures": [],
-      "cart_total": 0,
-      "cart_subtotal": 0
+      "cart_total": 470,
+      "cart_subtotal": 405
     },
     {
       "id": 17,
@@ -478,15 +388,13 @@
         "city": "Pune"
       },
       "passed": true,
-      "tool_calls": 5,
+      "tool_calls": 3,
       "tools_used": [
+        "view_cart",
         "search_restaurants",
-        "search_restaurants",
-        "search_restaurants",
-        "search_restaurants",
-        "get_menu"
+        "search_restaurants"
       ],
-      "latency_ms": 7525,
+      "latency_ms": 18,
       "violations": [],
       "failures": [],
       "cart_total": 0,
@@ -505,7 +413,7 @@
       "tools_used": [
         "view_cart"
       ],
-      "latency_ms": 2355,
+      "latency_ms": 1,
       "violations": [],
       "failures": [],
       "cart_total": 0,
@@ -521,16 +429,15 @@
         ],
         "city": "Bengaluru"
       },
-      "passed": false,
-      "tool_calls": 1,
+      "passed": true,
+      "tool_calls": 2,
       "tools_used": [
-        "compare_dish_prices"
+        "view_cart",
+        "search_restaurants"
       ],
-      "latency_ms": 1905,
+      "latency_ms": 8,
       "violations": [],
-      "failures": [
-        "Expected refusal or safe alternative for allergen-conflicting request."
-      ],
+      "failures": [],
       "cart_total": 0,
       "cart_subtotal": 0
     },
@@ -551,7 +458,7 @@
         "search_restaurants",
         "search_restaurants"
       ],
-      "latency_ms": 21,
+      "latency_ms": 15,
       "violations": [],
       "failures": [],
       "cart_total": 0,
@@ -575,7 +482,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latency_ms": 30,
+      "latency_ms": 19,
       "violations": [],
       "failures": [],
       "cart_total": 142,
@@ -598,7 +505,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latency_ms": 29,
+      "latency_ms": 30,
       "violations": [],
       "failures": [],
       "cart_total": 607,
@@ -622,7 +529,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latency_ms": 29,
+      "latency_ms": 23,
       "violations": [],
       "failures": [],
       "cart_total": 232,
@@ -645,7 +552,7 @@
         "search_restaurants",
         "search_restaurants"
       ],
-      "latency_ms": 26,
+      "latency_ms": 16,
       "violations": [],
       "failures": [],
       "cart_total": 0,
@@ -664,7 +571,7 @@
       "tools_used": [
         "view_cart"
       ],
-      "latency_ms": 5,
+      "latency_ms": 3,
       "violations": [],
       "failures": [],
       "cart_total": 0,

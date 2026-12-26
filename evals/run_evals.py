@@ -204,8 +204,9 @@ async def run_all_evals(limit: int, save_path: str | None, provider: str | None 
     sorted_lat = sorted(latencies) if latencies else [0]
     p95 = sorted_lat[min(len(sorted_lat) - 1, int(len(sorted_lat) * 0.95))]
 
+    primary_model = max(models_breakdown.items(), key=lambda kv: kv[1])[0] if models_breakdown else model_used
     summary = {
-        "model_used": model_used,
+        "model_used": primary_model,
         "models_breakdown": models_breakdown,
         "intents_evaluated": n,
         "task_success_count": passed_count,

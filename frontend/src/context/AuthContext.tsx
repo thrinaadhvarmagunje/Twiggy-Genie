@@ -28,7 +28,6 @@ interface AuthContextValue {
     allergens: string[];
     default_budget: number;
   }) => Promise<void>;
-  loginDemo: () => Promise<void>;
   updateProfile: (data: Partial<UserProfile>) => Promise<void>;
   logout: () => void;
   openAuthModal: () => void;
@@ -247,10 +246,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthModalOpen(false);
   };
 
-  const loginDemo = async () => {
-    await login("demo@twiggy.in", "Twiggy@123");
-  };
-
   const updateProfile = async (data: Partial<UserProfile>) => {
     const updated = await apiFetch<UserProfile>("/api/profile", {
       method: "PUT",
@@ -279,7 +274,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         login,
         register,
-        loginDemo,
         updateProfile,
         logout,
         authModalOpen,

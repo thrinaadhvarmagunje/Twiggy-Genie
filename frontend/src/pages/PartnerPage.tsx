@@ -205,29 +205,6 @@ export const PartnerPage: React.FC = () => {
     }
   };
 
-  const handleDemoPartnerLogin = async () => {
-    setAuthBusy(true);
-    setAuthError(null);
-    try {
-      const res = await partnerFetch<{ token: string; partner: PartnerInfo }>(
-        "/api/partner/auth/login",
-        null,
-        {
-          method: "POST",
-          body: JSON.stringify({ email: "partner@twiggy.in", password: "Partner@123" }),
-        },
-      );
-      localStorage.setItem(PARTNER_TOKEN_KEY, res.token);
-      setPartnerToken(res.token);
-      setPartner(res.partner);
-      showToast("Signed in as Demo Restaurant Partner!", "ok");
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Demo login failed");
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
   const handlePartnerLogout = () => {
     localStorage.removeItem(PARTNER_TOKEN_KEY);
     setPartnerToken(null);
@@ -392,14 +369,6 @@ export const PartnerPage: React.FC = () => {
               </div>
             </div>
 
-            <button
-              onClick={handleDemoPartnerLogin}
-              disabled={authBusy}
-              className="w-full py-3 rounded-2xl bg-purple-50 border border-purple-200 text-purple-800 font-extrabold text-sm hover:bg-purple-100 transition disabled:opacity-60"
-            >
-              ⚡ Quick 1-Click Demo Partner Login (partner@twiggy.in)
-            </button>
-
             <div className="grid grid-cols-2 gap-1 p-1 bg-gray-100 rounded-xl">
               <button
                 onClick={() => setAuthMode("login")}
@@ -480,9 +449,6 @@ export const PartnerPage: React.FC = () => {
               </button>
             </form>
 
-            <p className="text-[11px] text-center text-gray-400">
-              Demo credentials: <strong>partner@twiggy.in</strong> / <strong>Partner@123</strong>
-            </p>
           </div>
         </main>
       </div>

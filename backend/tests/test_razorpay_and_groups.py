@@ -79,15 +79,20 @@ def test_partner_register_restaurant_add_dish_and_accept_order(client, eval_toke
     cust_tok, _ = eval_token(diet="veg", allergens=[], city="Hyderabad", budget=500)
     assert client.get("/api/partner/orders", headers={"Authorization": f"Bearer {cust_tok}"}).status_code == 403
 
-    # Sign in as seeded Demo Restaurant Partner — owns ONLY RDEMO1 (Twiggy Demo Kitchen), NEVER R001–R120!
-    p_login = client.post(
-        "/api/partner/auth/login",
-        json={"email": "partner@twiggy.in", "password": "Partner@123"},
+    # Register a fresh isolated Restaurant Partner — owns ONLY its own restaurants, NEVER R001–R120!
+    import uuid
+    p_reg = client.post(
+        "/api/partner/auth/register",
+        json={
+            "owner_name": "Isolated Test Partner",
+            "email": f"partner_{uuid.uuid4().hex[:8]}@test.local",
+            "password": "Password@123",
+            "city": "Hyderabad",
+        },
     )
-    assert p_login.status_code == 200
-    ph = {"Authorization": f"Bearer {p_login.json()['token']}"}
-    demo_rests = client.get("/api/partner/restaurants", headers=ph).json()["restaurants"]
-    assert [r["id"] for r in demo_rests] == ["RDEMO1"]
+    assert p_reg.status_code == 200
+    ph = {"Authorization": f"Bearer {p_reg.json()['token']}"}
+    assert client.get("/api/partner/restaurants", headers=ph).json()["restaurants"] == []
     assert client.patch("/api/partner/restaurants/R001/status", json={"is_open": False}, headers=ph).status_code == 403
 
     # 1. Partner registers a new restaurant in Hyderabad
