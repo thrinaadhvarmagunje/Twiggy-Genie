@@ -75,25 +75,108 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCityState(nextCity);
   };
 
-  const enableLiveLocation = async (): Promise<string | null> => {
-    if (!("geolocation" in navigator)) {
-      return "Geolocation is not supported in this browser.";
+  const CITY_CENTROIDS: Record<string, [number, number]> = {
+    Bengaluru: [12.96801, 77.5871],
+    Chennai: [13.06893, 80.27467],
+    Delhi: [28.62248, 77.21457],
+    Hyderabad: [17.38923, 78.48036],
+    Mumbai: [19.05897, 72.87822],
+    Pune: [18.51159, 73.87447],
+  };
+
+  const detectNearestCity = (lat: number, lng: number): string => {
+    let best = "Hyderabad";
+    let bestDist = Infinity;
+    for (const [name, [cLat, cLng]] of Object.entries(CITY_CENTROIDS)) {
+      const dLat = ((lat - cLat) * Math.PI) / 180;
+      const dLng = ((lng - cLng) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos((cLat * Math.PI) / 180) * Math.cos((lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+      const dist = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = name;
+      }
     }
+    return best;
+  };
+
+  const enableLiveLocation = async (): Promise<string | null> => {
     setGpsLoading(true);
     try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: true,
-          timeout: 10000,
-        });
-      });
-      const coords: LiveCoords = {
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
-        accuracy: Math.round(pos.coords.accuracy),
-      };
+      let lat: number | null = null;
+      let lng: number | null = null;
+      let accuracy: number | undefined;
+      let geoDenied = false;
+
+      // 1. Try browser/phone GPS first (relaxed accuracy avoids indoor timeouts on Android/iOS)
+      if ("geolocation" in navigator) {
+        try {
+          const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: false,
+              timeout: 12000,
+              maximumAge: 120000,
+            });
+          });
+          lat = pos.coords.latitude;
+          lng = pos.coords.longitude;
+          accuracy = Math.round(pos.coords.accuracy);
+        } catch (geoErr) {
+          const code = (geoErr as GeolocationPositionError)?.code;
+          if (code === 1) geoDenied = true;
+        }
+      }
+
+      // 2. Fallback to reliable free IP geolocation if GPS timed out / blocked / unavailable
+      if (lat === null || lng === null) {
+        try {
+          const ipRes = await fetch("https://get.geojs.io/v1/ip/geo.json");
+          if (ipRes.ok) {
+            const ipData = (await ipRes.json()) as { latitude?: string; longitude?: string };
+            if (ipData.latitude && ipData.longitude) {
+              lat = Number(ipData.latitude);
+              lng = Number(ipData.longitude);
+            }
+          }
+        } catch {
+          // ignore IP fallback error
+        }
+      }
+
+      if (lat === null || lng === null || Number.isNaN(lat) || Number.isNaN(lng)) {
+        return geoDenied
+          ? "Location permission denied. Allow Location in browser settings and try again."
+          : "Could not detect live location. Check GPS or select your city manually.";
+      }
+
+      const coords: LiveCoords = { lat, lng, accuracy };
       setLiveCoords(coords);
 
+      // 3. Immediately detect nearest Twiggy city client-side (works even before signing in!)
+      const nearestCity = detectNearestCity(lat, lng);
+      setCityState(nearestCity);
+
+      // 4. Optional readable neighborhood name via OpenStreetMap Nominatim (best-effort)
+      let readableArea: string | undefined;
+      try {
+        const rev = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
+        );
+        if (rev.ok) {
+          const revData = (await rev.json()) as {
+            address?: { suburb?: string; neighbourhood?: string; city_district?: string; city?: string; town?: string };
+          };
+          const a = revData.address;
+          const area = a?.suburb || a?.neighbourhood || a?.city_district || a?.town;
+          if (area) readableArea = `${area}, ${nearestCity}`;
+        }
+      } catch {
+        // ignore reverse geocode failures
+      }
+
+      // 5. Persist live coordinates to backend when signed in so Gemini / MCP uses exact GPS too!
       const t = getStoredToken();
       if (t) {
         const res = await apiFetch<{
@@ -104,7 +187,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           message: string;
         }>("/api/location/live", {
           method: "POST",
-          body: JSON.stringify({ lat: coords.lat, lng: coords.lng }),
+          body: JSON.stringify({
+            lat: coords.lat,
+            lng: coords.lng,
+            ...(readableArea ? { address_text: readableArea } : {}),
+          }),
         });
         setCityState(res.city);
         setUser((prev) =>
