@@ -7,6 +7,7 @@ import { ProfileModal } from "./components/ProfileModal";
 import { AuthProvider } from "./context/AuthContext";
 import { CartProvider } from "./context/CartContext";
 import { OrderNotificationProvider } from "./context/OrderNotificationContext";
+import { AccountPage } from "./pages/AccountPage";
 import { GeniePage } from "./pages/GeniePage";
 import { GroupOrderPage } from "./pages/GroupOrderPage";
 import { HomePage } from "./pages/HomePage";
@@ -27,6 +28,7 @@ export function App() {
               <Route path="/genie" element={<GeniePage />} />
               <Route path="/order" element={<OrderDeepLinkPage />} />
               <Route path="/orders" element={<OrdersPage />} />
+              <Route path="/account" element={<AccountPage />} />
               <Route path="/partner" element={<PartnerPage />} />
               <Route path="/group/:code" element={<GroupOrderPage />} />
             </Routes>

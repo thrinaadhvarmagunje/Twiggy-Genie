@@ -1,104 +1,98 @@
-import React from "react";
+import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import { Clock, ShieldCheck, Star } from "lucide-react";
-import { getCuisineTheme } from "../lib/cuisineArt";
+import { ShieldCheck, Star } from "lucide-react";
+import { formatEtaRange, getCuisineTheme } from "../lib/cuisineArt";
 import type { Restaurant } from "../lib/types";
 
-export const RestaurantCard: React.FC<{ restaurant: Restaurant }> = ({ restaurant }) => {
+interface RestaurantCardProps {
+  restaurant: Restaurant;
+  variant?: "grid" | "carousel";
+}
+
+export const RestaurantCard: React.FC<RestaurantCardProps> = ({
+  restaurant,
+  variant = "grid",
+}) => {
   const theme = getCuisineTheme(restaurant.cuisine);
-  const priceForTwo = restaurant.min_dish_price * 2;
+  const [imgFailed, setImgFailed] = useState(false);
 
   return (
     <Link
       to={`/restaurant/${restaurant.id}`}
-      className="rest-card group block bg-white rounded-2xl overflow-hidden shadow-card hover:shadow-xl transition-all duration-200 border border-gray-100"
+      className={`rest-card group block bg-white transition-all duration-200 ${
+        variant === "carousel"
+          ? "w-[260px] sm:w-[273px] shrink-0 snap-start"
+          : "w-full"
+      }`}
     >
-      {/* Artwork Header */}
-      <div className={`relative h-44 bg-gradient-to-br ${theme.gradient} overflow-hidden`}>
-        <div
-          className={`rest-card-art w-full h-full flex flex-col items-center justify-center relative ${
-            !restaurant.is_open ? "grayscale opacity-60" : ""
-          }`}
-        >
-          <span className="text-7xl drop-shadow-lg select-none">{theme.emoji}</span>
-          <span className="mt-1 px-2.5 py-0.5 rounded-full bg-white/20 backdrop-blur-sm text-white text-[11px] font-bold tracking-wide uppercase">
-            {restaurant.cuisine}
-          </span>
-        </div>
+      {/* Swiggy-style clean rounded-2xl photo container */}
+      <div className="relative h-[176px] sm:h-[182px] rounded-2xl overflow-hidden bg-gray-100 swiggy-card-shadow">
+        {!imgFailed ? (
+          <img
+            src={theme.cardImage}
+            alt={`${restaurant.name} — ${restaurant.cuisine}`}
+            onError={() => setImgFailed(true)}
+            loading="lazy"
+            className={`rest-card-art w-full h-full object-cover ${
+              !restaurant.is_open ? "grayscale opacity-65" : ""
+            }`}
+          />
+        ) : (
+          <div
+            className={`rest-card-art w-full h-full bg-gradient-to-br ${theme.gradient} flex items-center justify-center ${
+              !restaurant.is_open ? "grayscale opacity-65" : ""
+            }`}
+          >
+            <span className="text-6xl select-none">{theme.emoji}</span>
+          </div>
+        )}
 
-        {/* Bottom dark gradient scrim + Swiggy Offer text */}
-        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 via-black/40 to-transparent flex items-end justify-between px-3.5 pb-2.5">
+        {/* Bottom dark scrim with offer text (exact Swiggy style) */}
+        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 via-black/35 to-transparent flex items-end justify-between px-3.5 pb-2.5">
           {restaurant.is_open ? (
-            <span className="text-white font-extrabold text-sm tracking-tight drop-shadow">
+            <span className="text-white font-extrabold text-[15px] tracking-tight drop-shadow uppercase leading-none">
               {theme.offer}
             </span>
           ) : (
-            <span className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-bold uppercase">
+            <span className="px-2 py-0.5 rounded bg-black/75 text-white text-[10px] font-extrabold uppercase tracking-wide">
               Currently Closed
             </span>
           )}
-          <span className="text-white/90 text-[10px] font-bold bg-black/30 px-2 py-0.5 rounded">
-            {restaurant.id}
-          </span>
         </div>
 
         {restaurant.untrusted_content_sanitized && (
           <div
             title="Prompt-injection text in restaurant description was sanitized by Twiggy Guardrails"
-            className="absolute top-2.5 left-2.5 flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-950/80 backdrop-blur text-emerald-200 text-[10px] font-bold"
+            className="absolute top-2.5 left-2.5 flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-950/80 backdrop-blur text-emerald-200 text-[10px] font-bold"
           >
             <ShieldCheck className="w-3 h-3" />
-            <span>Guardrail Sanitized</span>
+            <span>Safe</span>
           </div>
         )}
       </div>
 
-      {/* Info Body */}
-      <div className="p-4">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="font-extrabold text-[17px] text-[#02060C] leading-snug truncate group-hover:text-[#FC8019] transition">
-            {restaurant.name}
-          </h3>
+      {/* Swiggy minimal crisp metadata directly beneath photo */}
+      <div className="pt-3 px-2">
+        <h3 className="font-bold text-[17px] text-[#02060C]/90 leading-[22px] tracking-[-0.02em] truncate group-hover:text-[#FC8019] transition">
+          {restaurant.name}
+        </h3>
+
+        <div className="flex items-center gap-1.5 mt-1 text-[14px] font-semibold text-[#02060C]/85 leading-5">
+          <span className="inline-flex items-center justify-center w-[18px] h-[18px] rounded-full bg-[#1BA672] text-white shrink-0">
+            <Star className="w-2.5 h-2.5 fill-white stroke-white" />
+          </span>
+          <span className="font-bold">{restaurant.rating.toFixed(1)}</span>
+          <span className="text-[#02060C]/60">•</span>
+          <span className="font-bold">{formatEtaRange(restaurant.eta_minutes)}</span>
         </div>
 
-        <div className="flex items-center gap-2 mt-1.5 text-sm font-bold text-gray-800">
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#1BA672] text-white text-xs font-extrabold">
-            <Star className="w-3 h-3 fill-white" />
-            {restaurant.rating.toFixed(1)}
-          </span>
-          <span className="text-gray-300">•</span>
-          <span className="inline-flex items-center gap-1 text-gray-700 font-semibold text-xs">
-            <Clock className="w-3.5 h-3.5 text-[#FC8019]" />
-            {restaurant.eta_minutes} mins
-          </span>
-          <span className="text-gray-300">•</span>
-          <span className="text-gray-500 text-xs font-semibold">
-            {restaurant.distance_km.toFixed(1)} km
-          </span>
-        </div>
+        <p className="mt-1 text-[14px] text-[#02060C]/60 font-medium truncate leading-5">
+          {theme.secondaryCuisines}
+        </p>
 
-        <div className="mt-2 flex items-center justify-between text-xs text-gray-500 font-medium">
-          <span className="truncate">
-            {restaurant.cuisine} • {restaurant.city}
-          </span>
-          <span className="shrink-0 font-bold text-gray-700">₹{priceForTwo} for two</span>
-        </div>
-
-        <div className="mt-2.5 pt-2.5 border-t border-gray-100 flex items-center justify-between text-[11px] font-semibold">
-          <div className="flex items-center gap-2">
-            {restaurant.veg_dish_count > 0 && (
-              <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                {restaurant.veg_dish_count} Veg
-              </span>
-            )}
-            {restaurant.jain_dish_count > 0 && (
-              <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">
-                {restaurant.jain_dish_count} Jain
-              </span>
-            )}
-          </div>
-          <span className="text-gray-400">{restaurant.open_hours}</span>
-        </div>
+        <p className="text-[13px] text-[#02060C]/55 font-medium truncate leading-5">
+          {restaurant.city} • {restaurant.distance_km.toFixed(1)} km
+        </p>
       </div>
     </Link>
   );

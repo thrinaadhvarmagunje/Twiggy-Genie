@@ -56,3 +56,15 @@
 .pulse-dot {
   animation: pulse-dot 1.4s ease-in-out infinite;
 }
+
+.font-handwriting {
+  font-family: "Caveat", cursive;
+}
+
+.swiggy-nav-shadow {
+  box-shadow: 0 15px 40px -20px rgba(40, 44, 63, 0.15);
+}
+
+.swiggy-card-shadow {
+  box-shadow: 0 2px 12px rgba(2, 6, 12, 0.06);
+}

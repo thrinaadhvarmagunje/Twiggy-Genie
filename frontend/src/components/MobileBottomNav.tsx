@@ -80,15 +80,27 @@ export const MobileBottomNav: React.FC = () => {
           <span className="text-[10px] font-bold">Cart</span>
         </button>
 
-        <button
-          onClick={openAuthModal}
-          className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-gray-500 active:scale-95 transition"
-        >
-          <User className="w-5 h-5" />
-          <span className="text-[10px] font-bold truncate max-w-[56px]">
-            {user ? user.name.split(" ")[0] : "Profile"}
-          </span>
-        </button>
+        {user ? (
+          <Link
+            to="/account"
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl active:scale-95 transition ${
+              isActive("/account") ? "text-[#FC8019]" : "text-gray-500"
+            }`}
+          >
+            <User className="w-5 h-5" />
+            <span className="text-[10px] font-bold truncate max-w-[56px]">
+              {user.name.split(" ")[0]}
+            </span>
+          </Link>
+        ) : (
+          <button
+            onClick={openAuthModal}
+            className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-gray-500 active:scale-95 transition"
+          >
+            <User className="w-5 h-5" />
+            <span className="text-[10px] font-bold">Profile</span>
+          </button>
+        )}
       </div>
     </nav>
   );
