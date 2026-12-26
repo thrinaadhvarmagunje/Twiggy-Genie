@@ -14,5 +14,41 @@
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Order with Genie AI",
+      "short_name": "Genie AI",
+      "description": "Voice order food with price comparison",
+      "url": "/genie",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Order Biryani",
+      "short_name": "Biryani",
+      "description": "Compare & order biryani under ₹300",
+      "url": "/order?item=biryani&max_price=300",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Track Live Orders",
+      "short_name": "Orders",
+      "description": "Track your active orders live",
+      "url": "/orders",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Partner Hub",
+      "short_name": "Partner",
+      "description": "Restaurant owner order dashboard",
+      "url": "/partner",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    }
+  ],
+  "protocol_handlers": [
+    {
+      "protocol": "web+twiggygenie",
+      "url": "/order?url=%s"
+    }
   ]
 }

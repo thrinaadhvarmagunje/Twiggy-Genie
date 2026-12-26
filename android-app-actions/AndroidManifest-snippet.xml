@@ -1,0 +1,24 @@
+<!-- Add inside <activity android:name=".MainActivity" ...> in AndroidManifest.xml -->
+
+<meta-data
+    android:name="android.app.shortcuts"
+    android:resource="@xml/shortcuts" />
+
+<!-- Custom Scheme Deep Link: twiggygenie://order?item=biryani&max_price=300 -->
+<intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="twiggygenie" android:host="order" />
+</intent-filter>
+
+<!-- Verified HTTPS Android App Link (backed by /.well-known/assetlinks.json) -->
+<intent-filter android:autoVerify="true">
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data
+        android:scheme="https"
+        android:host="twiggy-genie-three-omega.vercel.app"
+        android:pathPrefix="/order" />
+</intent-filter>
