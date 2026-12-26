@@ -143,6 +143,52 @@ def seed_database(db: Session | None = None, dataset_dir: str | Path | None = No
             if r_obj and r_obj.owner_user_id == "usr_partner_twiggy":
                 r_obj.owner_user_id = None
 
+        # Seed a dedicated isolated demo restaurant (RDEMO1) owned by partner@twiggy.in
+        # Uses separate ID prefix so R001–R120 and D0001–D3000 remain 100% untouched!
+        if not db.query(Restaurant).filter(Restaurant.id == "RDEMO1").first():
+            h_lat, h_lng, _ = default_city_location("Hyderabad")
+            db.add(
+                Restaurant(
+                    id="RDEMO1",
+                    name="Twiggy Demo Kitchen",
+                    city="Hyderabad",
+                    cuisine="Biryani",
+                    description="Dedicated demo partner kitchen for testing Accept, Preparing & Live SSE tracking.",
+                    has_injection_flag=False,
+                    lat=h_lat,
+                    lng=h_lng,
+                    rating=4.6,
+                    open_hours="09:00-23:30",
+                    is_open=True,
+                    price_band=2,
+                    owner_user_id="usr_partner_twiggy",
+                )
+            )
+            db.flush()
+
+        demo_dishes = [
+            ("DDEMO01", "Hyderabadi Veg Dum Biryani", "veg", True, 3, [], 220, 15, 4.7),
+            ("DDEMO02", "Classic Chicken Dum Biryani", "nonveg", False, 4, [], 280, 18, 4.8),
+            ("DDEMO03", "Paneer Butter Masala Bowl", "veg", False, 2, ["dairy"], 240, 14, 4.5),
+            ("DDEMO04", "Double Masala Dosa", "veg", True, 3, [], 150, 12, 4.6),
+        ]
+        for did, name, vt, jain, spice, algs, price, prep, rating in demo_dishes:
+            if not db.query(Dish).filter(Dish.id == did).first():
+                db.add(
+                    Dish(
+                        id=did,
+                        restaurant_id="RDEMO1",
+                        name=name,
+                        veg_type=vt,
+                        jain_friendly=jain,
+                        spice_level=spice,
+                        allergens=algs,
+                        price=price,
+                        prep_minutes=prep,
+                        rating=rating,
+                    )
+                )
+
         db.commit()
         summary = {
             "restaurants_added": added_r,
