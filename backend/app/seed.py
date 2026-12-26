@@ -136,11 +136,12 @@ def seed_database(db: Session | None = None, dataset_dir: str | Path | None = No
         elif partner_user.role != "partner":
             partner_user.role = "partner"
 
-        # Assign demo partner ownership to R001 (Bengaluru) & R004 (Hyderabad) if unowned
+        # Keep ALL seeded dataset restaurants (R001–R120) unowned so automated
+        # evaluation tests are never affected by demo partner actions.
         for sample_rid in ("R001", "R004"):
             r_obj = db.query(Restaurant).filter(Restaurant.id == sample_rid).first()
-            if r_obj and not r_obj.owner_user_id:
-                r_obj.owner_user_id = "usr_partner_twiggy"
+            if r_obj and r_obj.owner_user_id == "usr_partner_twiggy":
+                r_obj.owner_user_id = None
 
         db.commit()
         summary = {

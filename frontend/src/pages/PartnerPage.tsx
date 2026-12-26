@@ -93,7 +93,7 @@ export const PartnerPage: React.FC = () => {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<"orders" | "restaurants">("orders");
-  const [myOnly, setMyOnly] = useState<boolean>(true);
+  const myOnly = true;
   const [restaurants, setRestaurants] = useState<PartnerRestaurant[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedRestId, setSelectedRestId] = useState<string>("ALL");
@@ -563,30 +563,9 @@ export const PartnerPage: React.FC = () => {
           <section className="space-y-4">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-3 flex-wrap">
-                <div className="inline-flex p-1 bg-white rounded-xl border border-gray-200 text-xs font-bold">
-                  <button
-                    onClick={() => {
-                      setMyOnly(true);
-                      setSelectedRestId("ALL");
-                    }}
-                    className={`px-3 py-1.5 rounded-lg transition ${
-                      myOnly ? "bg-purple-700 text-white" : "text-gray-600"
-                    }`}
-                  >
-                    My Restaurants Only
-                  </button>
-                  <button
-                    onClick={() => {
-                      setMyOnly(false);
-                      setSelectedRestId("ALL");
-                    }}
-                    className={`px-3 py-1.5 rounded-lg transition ${
-                      !myOnly ? "bg-purple-700 text-white" : "text-gray-600"
-                    }`}
-                  >
-                    All (Demo)
-                  </button>
-                </div>
+                <span className="text-xs font-extrabold uppercase tracking-wider text-purple-800 bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-full">
+                  My Registered Restaurants Only
+                </span>
 
                 <select
                   value={selectedRestId}
@@ -594,7 +573,7 @@ export const PartnerPage: React.FC = () => {
                   className="px-3.5 py-2 rounded-xl bg-white border border-gray-200 text-sm font-bold"
                 >
                   <option value="ALL">
-                    {myOnly ? "All My Restaurants" : "All Restaurants"} ({restaurants.length})
+                    All My Restaurants ({restaurants.length})
                   </option>
                   {restaurants.map((r) => (
                     <option key={r.id} value={r.id}>

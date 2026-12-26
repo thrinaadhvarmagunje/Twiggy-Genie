@@ -79,13 +79,15 @@ def test_partner_register_restaurant_add_dish_and_accept_order(client, eval_toke
     cust_tok, _ = eval_token(diet="veg", allergens=[], city="Hyderabad", budget=500)
     assert client.get("/api/partner/orders", headers={"Authorization": f"Bearer {cust_tok}"}).status_code == 403
 
-    # Sign in as seeded Demo Restaurant Partner
+    # Sign in as seeded Demo Restaurant Partner — MUST NOT own or modify seeded dataset restaurants R001–R120!
     p_login = client.post(
         "/api/partner/auth/login",
         json={"email": "partner@twiggy.in", "password": "Partner@123"},
     )
     assert p_login.status_code == 200
     ph = {"Authorization": f"Bearer {p_login.json()['token']}"}
+    assert client.get("/api/partner/restaurants", headers=ph).json()["restaurants"] == []
+    assert client.patch("/api/partner/restaurants/R001/status", json={"is_open": False}, headers=ph).status_code == 403
 
     # 1. Partner registers a new restaurant in Hyderabad
     reg = client.post(

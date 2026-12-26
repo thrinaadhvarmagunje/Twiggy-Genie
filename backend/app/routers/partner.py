@@ -198,8 +198,10 @@ def list_partner_restaurants(
     db: Session = Depends(get_db),
 ):
     q = db.query(Restaurant)
-    if mine and partner:
+    if partner:
         q = q.filter(Restaurant.owner_user_id == partner.id)
+    elif mine:
+        return {"restaurants": []}
     if city and city.lower() != "all":
         q = q.filter(func.lower(Restaurant.city) == city.strip().lower())
     rests = q.order_by(Restaurant.id.desc()).all()
@@ -289,10 +291,11 @@ def register_restaurant(
 
 
 def _check_restaurant_ownership(rest: Restaurant, partner: Optional[User]):
-    if partner and rest.owner_user_id and rest.owner_user_id != partner.id:
+    """Strict isolation: partners can ONLY manage restaurants they personally registered (never seeded R001–R120!)."""
+    if partner and rest.owner_user_id != partner.id:
         raise HTTPException(
             status_code=403,
-            detail="You can only manage your own registered restaurant.",
+            detail="You can only manage restaurants registered under your own partner account.",
         )
 
 
@@ -366,7 +369,7 @@ def list_partner_orders(
     db: Session = Depends(get_db),
 ):
     q = db.query(Order)
-    if mine and partner:
+    if partner:
         owned_ids = [
             r[0] for r in db.query(Restaurant.id).filter(Restaurant.owner_user_id == partner.id).all()
         ]
