@@ -90,9 +90,9 @@ def seed_database(db: Session | None = None, dataset_dir: str | Path | None = No
             db.bulk_save_objects(batch)
 
         # Keep ALL seeded dataset restaurants (R001–R120) strictly unowned and
-        # remove any legacy demo restaurant / demo accounts if present on an older DB
-        # so production & evaluation databases contain EXACTLY R001–R120 and D0001–D3000.
-        from .models import Order
+        # remove any legacy demo restaurant / demo accounts (even if old test orders
+        # exist on them) so live & evaluation databases contain EXACTLY R001–R120 and D0001–D3000.
+        from .models import Cart, GroupOrder, Order, OrderConfirmation
         for sample_rid in ("R001", "R004"):
             r_obj = db.query(Restaurant).filter(Restaurant.id == sample_rid).first()
             if r_obj and r_obj.owner_user_id == "usr_partner_twiggy":
@@ -100,18 +100,28 @@ def seed_database(db: Session | None = None, dataset_dir: str | Path | None = No
 
         legacy_demo_rest = db.query(Restaurant).filter(Restaurant.id == "RDEMO1").first()
         if legacy_demo_rest:
-            has_orders = db.query(Order).filter(Order.restaurant_id == "RDEMO1").count()
-            if has_orders == 0:
-                db.query(Dish).filter(Dish.restaurant_id == "RDEMO1").delete()
-                db.delete(legacy_demo_rest)
+            demo_orders = db.query(Order).filter(Order.restaurant_id == "RDEMO1").all()
+            for o in demo_orders:
+                db.delete(o)
+            db.query(OrderConfirmation).filter(OrderConfirmation.restaurant_id == "RDEMO1").delete()
+            db.query(GroupOrder).filter(GroupOrder.restaurant_id == "RDEMO1").delete()
+            db.query(Cart).filter(Cart.restaurant_id == "RDEMO1").update({"restaurant_id": None})
+            db.flush()
+            db.query(Dish).filter(Dish.restaurant_id == "RDEMO1").delete()
+            db.delete(legacy_demo_rest)
+            db.flush()
 
         for legacy_email in ("partner@twiggy.in", "demo@twiggy.in"):
             legacy_user = db.query(User).filter(User.email == legacy_email).first()
             if legacy_user:
-                has_u_orders = db.query(Order).filter(Order.user_id == legacy_user.id).count()
-                has_owned = db.query(Restaurant).filter(Restaurant.owner_user_id == legacy_user.id).count()
-                if has_u_orders == 0 and has_owned == 0:
+                has_owned_real = (
+                    db.query(Restaurant)
+                    .filter(Restaurant.owner_user_id == legacy_user.id, Restaurant.id != "RDEMO1")
+                    .count()
+                )
+                if has_owned_real == 0:
                     db.delete(legacy_user)
+                    db.flush()
 
         db.commit()
         summary = {

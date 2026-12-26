@@ -18,7 +18,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .eta import compute_delivery_fee, compute_eta_minutes, normalize_city
+from .eta import compute_delivery_fee, compute_eta_minutes, default_city_location, normalize_city
 from .guardrails import (
     check_dish_allowed_for_user,
     normalize_allergens,
@@ -207,8 +207,12 @@ def search_restaurants_service(
         effective_city = normalize_city(city) if city else detected_city
     else:
         effective_city = normalize_city(city) if city else (user.city if user else None)
-        user_lat = user.lat if user else 12.96801
-        user_lng = user.lng if user else 77.58710
+        if effective_city and effective_city.lower() != "all" and (not user or effective_city.lower() != (user.city or "").lower()):
+            user_lat, user_lng, _ = default_city_location(effective_city)
+        elif user:
+            user_lat, user_lng = user.lat, user.lng
+        else:
+            user_lat, user_lng, _ = default_city_location("Bengaluru")
 
     q = db.query(Restaurant)
     if effective_city and effective_city.lower() != "all":
@@ -1176,8 +1180,10 @@ def compare_dish_prices_service(
         effective_city = normalize_city(city) if city else detected_city
     else:
         effective_city = normalize_city(city) if city else (user.city if user else "Bengaluru")
-        user_lat = user.lat if user else 12.96801
-        user_lng = user.lng if user else 77.58710
+        if user and effective_city.lower() == (user.city or "").lower():
+            user_lat, user_lng = user.lat, user.lng
+        else:
+            user_lat, user_lng, _ = default_city_location(effective_city)
 
     effective_diet = normalize_diet(user.diet) if user else "nonveg"
     if veg_only and effective_diet not in ("veg", "jain"):
