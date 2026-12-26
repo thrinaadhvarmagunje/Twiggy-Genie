@@ -39,6 +39,16 @@ export const RestaurantPage: React.FC = () => {
   const [jainOnly, setJainOnly] = useState(false);
   const [safeOnly, setSafeOnly] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
+  const [reviews, setReviews] = useState<Array<{ id: string; author: string; rating: number; tags: string[]; comment: string; created_at: string }>>([]);
+
+  useEffect(() => {
+    if (!id) return;
+    apiFetch<{ reviews: Array<{ id: string; author: string; rating: number; tags: string[]; comment: string; created_at: string }> }>(
+      `/api/restaurants/${id}/reviews`,
+    )
+      .then((res) => setReviews(res.reviews || []))
+      .catch(() => setReviews([]));
+  }, [id]);
 
   useEffect(() => {
     if (!id) return;
@@ -212,6 +222,40 @@ export const RestaurantPage: React.FC = () => {
             ))}
           </div>
         </section>
+
+        {/* Verified Customer Reviews (#3) */}
+        {reviews.length > 0 && (
+          <section className="bg-white rounded-3xl shadow-card border border-gray-100 p-5 sm:p-6 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-extrabold text-base text-[#02060C] flex items-center gap-2">
+                <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                Customer Reviews ({reviews.length})
+              </h2>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {reviews.map((rev) => (
+                <div key={rev.id} className="p-3.5 rounded-2xl bg-gray-50 border border-gray-100 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-extrabold text-[#02060C]">{rev.author}</span>
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1BA672] text-white font-extrabold text-[10px]">
+                      <Star className="w-2.5 h-2.5 fill-white" /> {rev.rating}.0
+                    </span>
+                  </div>
+                  {rev.tags.length > 0 && (
+                    <div className="flex gap-1 flex-wrap">
+                      {rev.tags.map((t) => (
+                        <span key={t} className="px-2 py-0.5 rounded-full bg-white text-[10px] font-bold text-gray-600 border border-gray-200">
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {rev.comment && <p className="text-xs text-gray-600">{rev.comment}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
 
       {/* Swiggy-style floating bottom cart bar (lifted above MobileBottomNav on phones) */}

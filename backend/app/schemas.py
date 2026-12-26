@@ -184,6 +184,13 @@ class CartOut(BaseModel):
 class PreviewOrderRequest(BaseModel):
     delivery_address: Optional[str] = None
     payment_method: Optional[str] = "UPI"
+    coupon_code: Optional[str] = None
+
+
+class OrderReviewRequest(BaseModel):
+    rating: int = Field(..., ge=1, le=5)
+    tags: List[str] = Field(default_factory=list)
+    comment: Optional[str] = Field(default="", max_length=500)
 
 
 class PreviewOrderOut(BaseModel):

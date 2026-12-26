@@ -157,13 +157,13 @@ backend/.venv/bin/python evals/run_evals.py --provider mock --limit 40 --save ev
 
 ---
 
-## 🧪 Automated Test Suite (`22 / 22 PASSED`)
+## 🧪 Automated Test Suite (`23 / 23 PASSED`)
 
 ```bash
 backend/.venv/bin/pytest backend/tests -v
 ```
 
-Latest verified run: **`22 passed in 2.78s`** (also enforced automatically on every push via **GitHub Actions CI**: `.github/workflows/ci.yml`) covering:
+Latest verified run: **`23 passed in 2.97s`** (also enforced automatically on every push via **GitHub Actions CI**: `.github/workflows/ci.yml`) covering:
 - **Real-time WebSocket (`/ws/orders`) + Rider Assignment Rule + Web Push (`pywebpush`):** rider hidden while `PLACED`, assigned & pushed instantly over WebSocket on Partner `Accept`, plus VAPID push subscription lifecycle (`GET /api/push/vapid-public-key`, `POST /api/push/subscribe`, `DELETE /api/push/unsubscribe`)
 - **Agent Quality (multi-turn):** clarifying questions (`"something nice"`, `"make it two"` on empty cart), multi-turn edits (`"make it two"` + re-preview), explicit payment choice (`UPI vs COD`), prompt injection immunity (`Dosa House 41`), and `> ₹2,000` warning
 - Auth registration, login, profile update, `POST /api/eval/token`, strict per-user isolation
@@ -210,7 +210,7 @@ Or run everything in containers: `docker compose up --build`.
 ```
 TWIGGY_PROJECT/
 ├── twiggy_genie_v1/     # Original dataset (120 restaurants R001–R120, 3,000 dishes D0001–D3000, 40 intents)
-├── backend/             # FastAPI + PostgreSQL + Official Python MCP SDK (/mcp) + Partner API + Razorpay + 22 pytest tests
+├── backend/             # FastAPI + PostgreSQL + Official Python MCP SDK (/mcp) + Partner API + Razorpay + 23 pytest tests
 ├── agent/               # Vercel AI SDK (ai + @ai-sdk/mcp) TypeScript MCP agent gateway
 ├── frontend/            # React.js + Vite + Tailwind Mobile-First PWA + Partner Dashboard (/partner)
 ├── evals/               # Reproducible M6 eval harness (run_evals.py, results.json, results_gemini.json)
@@ -226,7 +226,7 @@ TWIGGY_PROJECT/
 
 ## ✅ Feature Status & Test Access
 
-- **Mandatory (M1–M6):** All **6/6 complete** (`22/22` pytest passing, exact `R001–R120` & `D0001–D3000` dataset preserved, `POST /api/eval/token` + Streamable HTTP `/mcp` with 10 typed tools).
+- **Mandatory (M1–M6):** All **6/6 complete** (`23/23` pytest passing, exact `R001–R120` & `D0001–D3000` dataset preserved, `POST /api/eval/token` + Streamable HTTP `/mcp` with 10 typed tools).
 - **Good-to-Have (G1–G3):** Streaming chat + tool trace (`G1`), Usuals memory (`G2`), WebSocket + Redis/Celery + VAPID Web Push + SSE live tracking (`G3`).
 - **Bonus:** Hands-free voice ordering (EN/HI/TE auto-detect), Group orders (`/group/:code`), Time/Weather picks, Razorpay UPI + COD, Live GPS + price comparison, Partner Hub (`/partner`).
 - **Test Access (Zero demo clutter):** Create fresh customer accounts via **Sign In → Create Account**, register partners via **`/partner` → Register Partner**, or mint isolated automated test tokens via **`POST https://twiggy-genie-76r2.onrender.com/api/eval/token`**.

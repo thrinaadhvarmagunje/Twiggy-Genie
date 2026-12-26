@@ -9,13 +9,14 @@ import {
   MapPin,
   ShieldCheck,
   Smartphone,
+  Tag,
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { useOrderNotifications } from "../context/OrderNotificationContext";
 import { apiFetch } from "../lib/api";
-import type { Order, OrderPreview } from "../lib/types";
+import type { CouponInfo, Order, OrderPreview } from "../lib/types";
 
 declare global {
   interface Window {
@@ -40,6 +41,10 @@ export const CheckoutModal: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [rzpMode, setRzpMode] = useState<"live" | "sandbox">("sandbox");
   const [error, setError] = useState<string | null>(null);
+  const [coupons, setCoupons] = useState<CouponInfo[]>([]);
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
+  const [couponBusy, setCouponBusy] = useState(false);
 
   useEffect(() => {
     if (!checkoutOpen) return;
@@ -47,18 +52,22 @@ export const CheckoutModal: React.FC = () => {
     setConfirmHighValue(false);
     setError(null);
     setPreview(null);
+    setAppliedCoupon(null);
+    setCouponInput("");
 
     const loadPreviewAndRzp = async () => {
       try {
-        const [p, rzp] = await Promise.all([
+        const [p, rzp, cRes] = await Promise.all([
           apiFetch<OrderPreview>("/api/orders/preview", {
             method: "POST",
             body: JSON.stringify({ payment_method: paymentMethod }),
           }),
           apiFetch<{ mode: "live" | "sandbox" }>("/api/payments/razorpay/status"),
+          apiFetch<{ coupons: CouponInfo[] }>("/api/coupons"),
         ]);
         setPreview(p);
         setRzpMode(rzp.mode);
+        setCoupons(cRes.coupons || []);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unable to preview order");
       }
@@ -68,19 +77,28 @@ export const CheckoutModal: React.FC = () => {
 
   if (!checkoutOpen || !cart) return null;
 
-  const refreshPreview = async () => {
+  const refreshPreview = async (codeOverride?: string | null) => {
     setError(null);
+    setCouponBusy(true);
     try {
+      const codeToUse = codeOverride !== undefined ? codeOverride : appliedCoupon;
       const p = await apiFetch<OrderPreview>("/api/orders/preview", {
         method: "POST",
         body: JSON.stringify({
           delivery_address: address,
           payment_method: paymentMethod,
+          coupon_code: codeToUse || undefined,
         }),
       });
       setPreview(p);
+      setAppliedCoupon(p.coupon_code || null);
+      if (p.coupon_code) {
+        showToast(`Coupon ${p.coupon_code} applied! Saved ₹${p.discount || 0}`, "ok");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to refresh preview");
+    } finally {
+      setCouponBusy(false);
     }
   };
 
@@ -230,7 +248,7 @@ export const CheckoutModal: React.FC = () => {
                 className="flex-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-medium focus:border-[#FC8019] focus:outline-none"
               />
               <button
-                onClick={refreshPreview}
+                onClick={() => refreshPreview()}
                 className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700"
               >
                 Update
@@ -333,6 +351,76 @@ export const CheckoutModal: React.FC = () => {
                     ℹ️ Running in <strong>Razorpay Sandbox Simulation</strong> (HMAC-SHA256 verified server-side). Add <code>RAZORPAY_KEY_ID</code> & <code>RAZORPAY_KEY_SECRET</code> in <code>.env</code> for live Razorpay Checkout popup.
                   </p>
                 )}
+              </div>
+            )}
+          </div>
+
+          {/* Smart Coupon & Promo Engine (#2) */}
+          <div className="p-3.5 rounded-2xl bg-orange-50/50 border border-orange-200/70 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#02060C]">
+                <Tag className="w-3.5 h-3.5 text-[#FC8019]" /> Apply Coupon
+              </span>
+              {appliedCoupon && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCouponInput("");
+                    refreshPreview(null);
+                  }}
+                  className="text-[11px] font-bold text-red-600 hover:underline"
+                >
+                  Remove {appliedCoupon}
+                </button>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={couponInput}
+                onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                placeholder="Enter TWIGGY50, GENIE100, FREEDEL"
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold uppercase focus:border-[#FC8019] focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={couponBusy || !couponInput.trim()}
+                onClick={() => refreshPreview(couponInput.trim())}
+                className="px-4 py-2 rounded-xl bg-[#FC8019] hover:bg-[#E06600] text-white text-xs font-extrabold disabled:opacity-50 shrink-0"
+              >
+                {couponBusy ? "..." : "Apply"}
+              </button>
+            </div>
+            {coupons.length > 0 && (
+              <div className="flex gap-1.5 overflow-x-auto hide-scrollbar pb-0.5">
+                {coupons.map((c) => (
+                  <button
+                    type="button"
+                    key={c.code}
+                    disabled={!c.eligible || couponBusy}
+                    onClick={() => {
+                      setCouponInput(c.code);
+                      refreshPreview(c.code);
+                    }}
+                    className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-left transition ${
+                      appliedCoupon === c.code
+                        ? "bg-[#1BA672] text-white border-[#1BA672]"
+                        : c.eligible
+                          ? "bg-white border-orange-200 hover:border-[#FC8019] text-[#02060C]"
+                          : "bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed"
+                    }`}
+                  >
+                    <div className="text-[10px] font-extrabold">{c.code}</div>
+                    <div className="text-[9px] opacity-85">
+                      {c.eligible ? `Save ₹${c.estimated_savings}` : `Min ₹${c.min_subtotal}`}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+            {Boolean(preview?.discount && preview.discount > 0) && (
+              <div className="text-xs font-extrabold text-[#1BA672]">
+                🎉 Saved ₹{preview!.discount} with {preview!.coupon_code}!
               </div>
             )}
           </div>

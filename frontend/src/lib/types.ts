@@ -47,6 +47,31 @@ export interface Restaurant {
   top_safe_dishes?: SafeDishSummary[];
 }
 
+export interface NutritionInfo {
+  kcal: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+}
+
+export interface OrderReview {
+  id: string;
+  rating: number;
+  tags: string[];
+  comment: string;
+  created_at: string;
+}
+
+export interface CouponInfo {
+  code: string;
+  title: string;
+  description: string;
+  min_subtotal: number;
+  eligible: boolean;
+  estimated_savings: number;
+  reason?: string | null;
+}
+
 export interface Dish {
   id: string;
   restaurant_id: string;
@@ -61,6 +86,7 @@ export interface Dish {
   safe_for_user: boolean;
   blocked_code?: string | null;
   blocked_reason?: string | null;
+  nutrition?: NutritionInfo;
 }
 
 export interface CartItem {
@@ -77,6 +103,7 @@ export interface CartItem {
   notes: string;
   safe_for_user: boolean;
   blocked_reason?: string | null;
+  nutrition?: NutritionInfo;
 }
 
 export interface Cart {
@@ -91,6 +118,8 @@ export interface Cart {
   delivery_fee: number;
   platform_fee: number;
   tax: number;
+  discount?: number;
+  coupon_code?: string | null;
   total: number;
   eta_minutes: number;
   distance_km: number;
@@ -112,6 +141,8 @@ export interface OrderPreview {
   delivery_fee: number;
   platform_fee: number;
   tax: number;
+  discount?: number;
+  coupon_code?: string | null;
   total: number;
   eta_minutes: number;
   distance_km: number;
@@ -136,6 +167,10 @@ export interface Order {
   user_id: string;
   restaurant_id: string;
   restaurant_name: string;
+  restaurant_lat?: number | null;
+  restaurant_lng?: number | null;
+  user_lat?: number | null;
+  user_lng?: number | null;
   status: "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
   items: Array<{
     dish_id: string;
@@ -150,6 +185,8 @@ export interface Order {
   delivery_fee: number;
   platform_fee: number;
   tax: number;
+  discount?: number;
+  coupon_code?: string | null;
   total: number;
   eta_minutes: number;
   delivery_address: string;
@@ -163,6 +200,7 @@ export interface Order {
   placed_at: string;
   updated_at: string;
   events: OrderEvent[];
+  review?: OrderReview | null;
 }
 
 export interface ToolTrace {

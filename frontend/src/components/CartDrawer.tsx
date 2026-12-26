@@ -140,6 +140,27 @@ export const CartDrawer: React.FC = () => {
                 ))}
               </div>
 
+              {/* Nutrition Summary (#4) */}
+              {(() => {
+                const totals = cart.items.reduce(
+                  (acc, it) => ({
+                    kcal: acc.kcal + (it.nutrition?.kcal || 0) * it.quantity,
+                    protein: acc.protein + (it.nutrition?.protein_g || 0) * it.quantity,
+                    carbs: acc.carbs + (it.nutrition?.carbs_g || 0) * it.quantity,
+                  }),
+                  { kcal: 0, protein: 0, carbs: 0 },
+                );
+                if (totals.kcal <= 0) return null;
+                return (
+                  <div className="px-4 py-2.5 rounded-xl bg-blue-50/70 border border-blue-100 flex items-center justify-between text-[11px] font-bold text-blue-900">
+                    <span>🥗 Est. Meal Nutrition</span>
+                    <span>
+                      ~{totals.kcal} kcal • {totals.protein}g P • {totals.carbs}g C
+                    </span>
+                  </div>
+                );
+              })()}
+
               {/* ETA */}
               <div className="flex items-center justify-between px-4 py-3 rounded-xl bg-orange-50/70 text-xs font-semibold text-gray-700">
                 <span className="inline-flex items-center gap-1.5">

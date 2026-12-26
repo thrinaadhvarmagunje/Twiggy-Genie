@@ -13,7 +13,7 @@ from ..commerce import (
 )
 from ..database import get_db
 from ..eta import normalize_city
-from ..models import Restaurant, User
+from ..models import OrderReview, Restaurant, User
 from ..security import get_optional_user
 
 
@@ -154,6 +154,32 @@ def get_restaurant_menu(
         )
     except CommerceError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.to_dict())
+
+
+@router.get("/api/restaurants/{restaurant_id}/reviews")
+def get_restaurant_reviews(restaurant_id: str, db: Session = Depends(get_db)):
+    rows = (
+        db.query(OrderReview)
+        .filter(OrderReview.restaurant_id == restaurant_id)
+        .order_by(OrderReview.created_at.desc())
+        .limit(30)
+        .all()
+    )
+    avg_rating = round(sum(r.rating for r in rows) / len(rows), 1) if rows else None
+    out = []
+    for r in rows:
+        u = db.query(User).filter(User.id == r.user_id).first()
+        out.append(
+            {
+                "id": r.id,
+                "author": (u.name.split(" ")[0] if u and u.name else "Customer"),
+                "rating": r.rating,
+                "tags": list(r.tags or []),
+                "comment": r.comment,
+                "created_at": r.created_at.isoformat(),
+            }
+        )
+    return {"restaurant_id": restaurant_id, "count": len(out), "avg_rating": avg_rating, "reviews": out}
 
 
 @router.get("/api/suggestions")

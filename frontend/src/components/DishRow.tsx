@@ -85,20 +85,23 @@ export const DishRow: React.FC<DishRowProps> = ({
           )}
         </div>
 
-        {/* Allergen chips */}
-        {dish.allergens.length > 0 && (
-          <div className="flex items-center gap-1.5 flex-wrap mt-2">
-            {dish.allergens.map((alg) => (
-              <span
-                key={alg}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[11px] font-semibold"
-              >
-                <AlertTriangle className="w-2.5 h-2.5 text-amber-500" />
-                {alg.replace("_", " ")}
-              </span>
-            ))}
-          </div>
-        )}
+        {/* Nutrition & Allergen chips */}
+        <div className="flex items-center gap-1.5 flex-wrap mt-2">
+          {dish.nutrition && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-bold">
+              ~{dish.nutrition.kcal} kcal • {dish.nutrition.protein_g}g protein
+            </span>
+          )}
+          {dish.allergens.map((alg) => (
+            <span
+              key={alg}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[11px] font-semibold"
+            >
+              <AlertTriangle className="w-2.5 h-2.5 text-amber-500" />
+              {alg.replace("_", " ")}
+            </span>
+          ))}
+        </div>
 
         {blocked && dish.blocked_reason && (
           <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-semibold">

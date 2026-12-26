@@ -18,7 +18,9 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .config import get_settings
+from .coupons import evaluate_coupon
 from .eta import compute_delivery_fee, compute_eta_minutes, default_city_location, normalize_city
+from .nutrition import estimate_dish_nutrition
 from .guardrails import (
     check_dish_allowed_for_user,
     normalize_allergens,
@@ -35,6 +37,7 @@ from .models import (
     OrderConfirmation,
     OrderEvent,
     OrderItem,
+    OrderReview,
     PaymentRecord,
     Restaurant,
     User,
@@ -174,6 +177,7 @@ def serialize_dish(d: Dish, user: Optional[User] = None) -> Dict[str, Any]:
         "safe_for_user": safe,
         "blocked_code": blocked_code,
         "blocked_reason": blocked_reason,
+        "nutrition": estimate_dish_nutrition(d.name, d.veg_type, int(d.price)),
     }
 
 
@@ -494,6 +498,7 @@ def view_cart_service(db: Session, user: User) -> Dict[str, Any]:
                 "notes": ci.notes or "",
                 "safe_for_user": allowed,
                 "blocked_reason": reason,
+                "nutrition": estimate_dish_nutrition(d.name, d.veg_type, int(d.price)),
             }
         )
 
@@ -702,6 +707,7 @@ def preview_order_service(
     user: User,
     delivery_address: Optional[str] = None,
     payment_method: str = "UPI",
+    coupon_code: Optional[str] = None,
 ) -> Dict[str, Any]:
     settings = get_settings()
     cart_data = view_cart_service(db, user)
@@ -723,6 +729,15 @@ def preview_order_service(
                 f"Cart contains unsafe item '{item['dish_name']}': {item['blocked_reason']}",
             )
 
+    # Optional coupon validation (zero change when coupon_code is omitted)
+    applied_coupon, discount, coupon_err = evaluate_coupon(
+        coupon_code, cart_data["subtotal"], cart_data["delivery_fee"]
+    )
+    if coupon_err:
+        raise CommerceError("INVALID_COUPON", coupon_err, status_code=400)
+
+    final_total = max(0, int(cart_data["total"]) - discount)
+
     # M5 prompt-injection defense on delivery address
     effective_addr, addr_blocked, addr_warning = validate_delivery_address(
         delivery_address, user.address_text
@@ -741,6 +756,7 @@ def preview_order_service(
     now = datetime.now(timezone.utc)
     expires_at = now + timedelta(seconds=settings.confirmation_ttl_seconds)
     conf_id = f"conf_{secrets.token_urlsafe(18)}"
+    requires_high_val = requires_high_value_reconfirmation(final_total, settings.high_value_threshold_inr)
 
     conf = OrderConfirmation(
         id=conf_id,
@@ -752,10 +768,12 @@ def preview_order_service(
         delivery_fee=cart_data["delivery_fee"],
         platform_fee=cart_data["platform_fee"],
         tax=cart_data["tax"],
-        total=cart_data["total"],
+        discount=discount,
+        coupon_code=applied_coupon,
+        total=final_total,
         eta_minutes=cart_data["eta_minutes"],
         delivery_address=effective_addr,
-        requires_high_value_confirm=bool(cart_data["requires_high_value_confirm"]),
+        requires_high_value_confirm=bool(requires_high_val),
         expires_at=expires_at,
     )
     db.add(conf)
@@ -770,6 +788,7 @@ def preview_order_service(
     else:
         msg = (
             f"Order preview ready: **₹{conf.total}** from **{cart_data['restaurant_name']}** "
+            f"{'(saved ₹' + str(discount) + ' with ' + str(applied_coupon) + ') ' if discount else ''}"
             f"(ETA ~{conf.eta_minutes} min) to **'{effective_addr}'**.\n"
             f"Before placing your order, please confirm:\n"
             f"1. Place this order? (**Yes / No**)\n"
@@ -788,14 +807,16 @@ def preview_order_service(
         "delivery_fee": cart_data["delivery_fee"],
         "platform_fee": cart_data["platform_fee"],
         "tax": cart_data["tax"],
-        "total": cart_data["total"],
+        "discount": discount,
+        "coupon_code": applied_coupon,
+        "total": final_total,
         "eta_minutes": cart_data["eta_minutes"],
         "distance_km": cart_data["distance_km"],
         "delivery_address": effective_addr,
         "payment_method": method,
         "requires_high_value_confirm": conf.requires_high_value_confirm,
         "high_value_threshold": settings.high_value_threshold_inr,
-        "exceeds_user_budget": cart_data["exceeds_user_budget"],
+        "exceeds_user_budget": final_total > int(user.default_budget or 500),
         "user_budget": cart_data["user_budget"],
         "warnings": warnings,
         "confirmation_message": msg,
@@ -921,6 +942,8 @@ def place_order_service(
         delivery_fee=conf.delivery_fee,
         platform_fee=conf.platform_fee,
         tax=conf.tax,
+        discount=int(conf.discount or 0),
+        coupon_code=conf.coupon_code,
         total=conf.total,
         eta_minutes=conf.eta_minutes,
         delivery_address=conf.delivery_address,
@@ -975,6 +998,7 @@ def place_order_service(
 
 def serialize_order(db: Session, order: Order) -> Dict[str, Any]:
     rest = db.query(Restaurant).filter(Restaurant.id == order.restaurant_id).first()
+    owner = db.query(User).filter(User.id == order.user_id).first()
     items = db.query(OrderItem).filter(OrderItem.order_id == order.id).all()
     events = (
         db.query(OrderEvent)
@@ -982,11 +1006,16 @@ def serialize_order(db: Session, order: Order) -> Dict[str, Any]:
         .order_by(OrderEvent.created_at.asc())
         .all()
     )
+    review = db.query(OrderReview).filter(OrderReview.order_id == order.id).first()
     return {
         "order_id": order.id,
         "user_id": order.user_id,
         "restaurant_id": order.restaurant_id,
         "restaurant_name": rest.name if rest else order.restaurant_id,
+        "restaurant_lat": rest.lat if rest else None,
+        "restaurant_lng": rest.lng if rest else None,
+        "user_lat": owner.lat if owner else None,
+        "user_lng": owner.lng if owner else None,
         "status": order.status,
         "items": [
             {
@@ -1004,6 +1033,8 @@ def serialize_order(db: Session, order: Order) -> Dict[str, Any]:
         "delivery_fee": order.delivery_fee,
         "platform_fee": order.platform_fee,
         "tax": order.tax,
+        "discount": int(order.discount or 0),
+        "coupon_code": order.coupon_code,
         "total": order.total,
         "eta_minutes": 0 if order.status in ("DELIVERED", "CANCELLED") else order.eta_minutes,
         "delivery_address": order.delivery_address,
@@ -1025,7 +1056,54 @@ def serialize_order(db: Session, order: Order) -> Dict[str, Any]:
             }
             for e in events
         ],
+        "review": (
+            {
+                "id": review.id,
+                "rating": review.rating,
+                "tags": list(review.tags or []),
+                "comment": review.comment,
+                "created_at": _as_utc(review.created_at).isoformat(),
+            }
+            if review
+            else None
+        ),
     }
+
+
+def reorder_service(db: Session, user: User, order_id: str) -> Dict[str, Any]:
+    """Re-add all currently available & M5-safe items from a past order to the user's cart."""
+    order = db.query(Order).filter(func.upper(Order.id) == order_id.strip().upper()).first()
+    if not order:
+        raise CommerceError("ORDER_NOT_FOUND", f"Order '{order_id}' not found.", status_code=404)
+    if order.user_id != user.id:
+        raise CommerceError("FORBIDDEN", "You can only reorder your own orders.", status_code=403)
+    items = db.query(OrderItem).filter(OrderItem.order_id == order.id).all()
+    if not items:
+        raise CommerceError("EMPTY_ORDER", "This order has no items to reorder.")
+    rest = db.query(Restaurant).filter(Restaurant.id == order.restaurant_id).first()
+    if not rest or not rest.is_open:
+        raise CommerceError(
+            "RESTAURANT_CLOSED",
+            f"'{rest.name if rest else order.restaurant_id}' is currently closed.",
+        )
+
+    added: List[str] = []
+    skipped: List[str] = []
+    first = True
+    for oi in items:
+        try:
+            add_to_cart_service(db, user, oi.dish_id, oi.quantity, replace_cart=first)
+            added.append(f"{oi.quantity}× {oi.dish_name}")
+            first = False
+        except CommerceError as exc:
+            skipped.append(f"{oi.dish_name} ({exc.message})")
+    if not added:
+        raise CommerceError(
+            "REORDER_FAILED",
+            "None of the items could be re-added safely: " + "; ".join(skipped),
+        )
+    cart_data = view_cart_service(db, user)
+    return {"cart": cart_data, "added": added, "skipped": skipped}
 
 
 def track_order_service(db: Session, user: User, order_id: str) -> Dict[str, Any]:

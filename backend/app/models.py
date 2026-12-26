@@ -145,6 +145,8 @@ class OrderConfirmation(Base):
     delivery_fee: Mapped[int] = mapped_column(Integer)
     platform_fee: Mapped[int] = mapped_column(Integer)
     tax: Mapped[int] = mapped_column(Integer)
+    discount: Mapped[int] = mapped_column(Integer, default=0)
+    coupon_code: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     total: Mapped[int] = mapped_column(Integer)
     eta_minutes: Mapped[int] = mapped_column(Integer)
     delivery_address: Mapped[str] = mapped_column(String(300))
@@ -174,6 +176,8 @@ class Order(Base):
     delivery_fee: Mapped[int] = mapped_column(Integer)
     platform_fee: Mapped[int] = mapped_column(Integer)
     tax: Mapped[int] = mapped_column(Integer)
+    discount: Mapped[int] = mapped_column(Integer, default=0)
+    coupon_code: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     total: Mapped[int] = mapped_column(Integer)
     eta_minutes: Mapped[int] = mapped_column(Integer)
     delivery_address: Mapped[str] = mapped_column(String(300))
@@ -338,4 +342,24 @@ class ChatMessage(Base):
     role: Mapped[str] = mapped_column(String(16))  # user | assistant
     content: Mapped[str] = mapped_column(Text, default="")
     tool_trace: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class OrderReview(Base):
+    """Verified customer ratings & reviews submitted after order is DELIVERED."""
+    __tablename__ = "order_reviews"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    order_id: Mapped[str] = mapped_column(
+        String(40), ForeignKey("orders.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    restaurant_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("restaurants.id", ondelete="CASCADE"), index=True
+    )
+    rating: Mapped[int] = mapped_column(Integer)  # 1..5
+    tags: Mapped[List[str]] = mapped_column(JSON, default=list)
+    comment: Mapped[str] = mapped_column(String(500), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
