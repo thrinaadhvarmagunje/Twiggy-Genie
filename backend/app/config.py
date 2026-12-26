@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     # Redis & Celery (for distributed WebSocket pub/sub & background order lifecycle tasks)
     redis_url: str = ""
 
+    # Web Push Notifications (VAPID keys — generate once via pywebpush / scripts)
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:admin@twiggy.in"
+
     # Order lifecycle simulator
     simulator_step_seconds: float = 12.0
     disable_simulator: bool = False

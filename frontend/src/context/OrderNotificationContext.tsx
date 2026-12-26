@@ -12,6 +12,8 @@ export interface LiveNotification {
   status: string;
   message: string;
   eta_minutes?: number;
+  rider_name?: string | null;
+  rider_phone?: string | null;
   created_at: string;
   read: boolean;
 }
@@ -108,20 +110,36 @@ export const OrderNotificationProvider: React.FC<{ children: React.ReactNode }> 
         "Notification" in window &&
         Notification.permission === "granted"
       ) {
-        try {
-          const meta = statusMeta(notif.status);
-          const n = new Notification(`${meta.title} (${notif.order_id})`, {
-            body: `${notif.restaurant_name}: ${notif.message}`,
-            icon: "/icon.svg",
-            tag: `${notif.order_id}-${notif.status}`,
-          });
-          n.onclick = () => {
-            window.focus();
-            navigate("/orders");
-            n.close();
-          };
-        } catch {
-          // ignore browsers requiring SW for Notification constructor
+        const meta = statusMeta(notif.status);
+        const title = `${meta.title} (${notif.order_id})`;
+        const opts: NotificationOptions = {
+          body: `${notif.restaurant_name}: ${notif.message}`,
+          icon: "/icon.svg",
+          badge: "/icon.svg",
+          tag: `${notif.order_id}-${notif.status}`,
+          data: { url: "/orders" },
+        };
+        if ("serviceWorker" in navigator) {
+          navigator.serviceWorker.ready
+            .then((reg) => reg.showNotification(title, opts))
+            .catch(() => {
+              try {
+                new Notification(title, opts);
+              } catch {
+                // ignore
+              }
+            });
+        } else {
+          try {
+            const n = new Notification(title, opts);
+            n.onclick = () => {
+              window.focus();
+              navigate("/orders");
+              n.close();
+            };
+          } catch {
+            // ignore
+          }
         }
       }
 
@@ -202,6 +220,8 @@ export const OrderNotificationProvider: React.FC<{ children: React.ReactNode }> 
                 status: d.status,
                 message: d.message || `Order is now ${d.status}`,
                 eta_minutes: d.eta_minutes,
+                rider_name: d.rider_name ?? null,
+                rider_phone: d.rider_phone ?? null,
                 created_at: d.created_at || new Date().toISOString(),
                 read: false,
               });
@@ -243,6 +263,49 @@ export const OrderNotificationProvider: React.FC<{ children: React.ReactNode }> 
     };
   }, [user?.id, token, fireNotification, syncOrderStatuses]);
 
+  const urlBase64ToUint8Array = (base64String: string) => {
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const rawData = window.atob(base64);
+    return Uint8Array.from([...rawData].map((char) => char.charCodeAt(0)));
+  };
+
+  const subscribeBackgroundWebPush = useCallback(async () => {
+    if (!user || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    try {
+      const vapid = await apiFetch<{ configured: boolean; public_key: string | null }>(
+        "/api/push/vapid-public-key",
+      );
+      if (!vapid.configured || !vapid.public_key) return;
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapid.public_key),
+        });
+      }
+      const json = sub.toJSON();
+      if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
+        await apiFetch("/api/push/subscribe", {
+          method: "POST",
+          body: JSON.stringify({
+            endpoint: json.endpoint,
+            keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+          }),
+        });
+      }
+    } catch {
+      // ignore if user declined or browser unsupported
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (user && browserPermission === "granted") {
+      subscribeBackgroundWebPush();
+    }
+  }, [user, browserPermission, subscribeBackgroundWebPush]);
+
   const requestBrowserPermission = async () => {
     if (typeof window === "undefined" || !("Notification" in window)) {
       setBrowserPermission("unsupported");
@@ -250,6 +313,9 @@ export const OrderNotificationProvider: React.FC<{ children: React.ReactNode }> 
     }
     const perm = await Notification.requestPermission();
     setBrowserPermission(perm);
+    if (perm === "granted") {
+      await subscribeBackgroundWebPush();
+    }
   };
 
   const markAllRead = () => {

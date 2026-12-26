@@ -159,13 +159,14 @@ backend/.venv/bin/python evals/run_evals.py --provider mock --limit 40 --save ev
 
 ---
 
-## 🧪 Automated Test Suite (`20 / 20 PASSED`)
+## 🧪 Automated Test Suite (`22 / 22 PASSED`)
 
 ```bash
 backend/.venv/bin/pytest backend/tests -v
 ```
 
-Latest verified run: **`20 passed in 2.57s`** (also enforced automatically on every push via **GitHub Actions CI**: `.github/workflows/ci.yml`) covering:
+Latest verified run: **`22 passed in 2.87s`** (also enforced automatically on every push via **GitHub Actions CI**: `.github/workflows/ci.yml`) covering:
+- **Real-time WebSocket (`/ws/orders`) + Rider Assignment Rule + Web Push (`pywebpush`):** rider hidden while `PLACED`, assigned & pushed instantly over WebSocket on Partner `Accept`, plus VAPID push subscription lifecycle (`GET /api/push/vapid-public-key`, `POST /api/push/subscribe`, `DELETE /api/push/unsubscribe`)
 - **Agent Quality (multi-turn):** clarifying questions (`"something nice"`, `"make it two"` on empty cart), multi-turn edits (`"make it two"` + re-preview), explicit payment choice (`UPI vs COD`), prompt injection immunity (`Dosa House 41`), and `> ₹2,000` warning
 - Auth registration, login, profile update, `POST /api/eval/token`, strict per-user isolation
 - Permanent revocable MCP PAT (`api_tokens` table): issuance, listing, `/mcp` auth, and instant `401` on revocation

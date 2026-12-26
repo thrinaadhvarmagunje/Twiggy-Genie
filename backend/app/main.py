@@ -8,7 +8,7 @@ from .config import get_settings
 from .database import init_db
 from .mcp_server import MCP_TOOL_NAMES, build_mcp_asgi_app, mcp
 from .realtime import hub
-from .routers import agent, auth, cart, groups, orders, partner, payments, restaurants
+from .routers import agent, auth, cart, groups, orders, partner, payments, push, restaurants
 from .seed import seed_database
 
 
@@ -63,6 +63,7 @@ app.include_router(orders.router)
 app.include_router(payments.router)
 app.include_router(groups.router)
 app.include_router(partner.router)
+app.include_router(push.router)
 app.include_router(agent.router)
 
 
@@ -83,12 +84,15 @@ def root():
 
 @app.get("/api/health")
 def health():
+    from .push_service import is_web_push_configured
+
     return {
         "status": "ok",
         "service": "twiggy-genie-backend",
         "mcp_endpoint": "/mcp",
         "websocket_endpoint": "/ws/orders",
         "redis_enabled": hub.redis_enabled,
+        "web_push_enabled": is_web_push_configured(),
         "mcp_tools": MCP_TOOL_NAMES,
         "razorpay_mode": "live" if settings.razorpay_live_configured else "sandbox",
         "llm_provider": settings.llm_provider,

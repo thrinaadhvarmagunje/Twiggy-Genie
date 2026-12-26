@@ -95,6 +95,14 @@ class RealtimeHub:
         # Also broadcast across Redis Pub/Sub for multi-worker / Celery setups
         if self.redis_enabled:
             self.publish_sync_redis(user_id, event_msg)
+        # Also send native Web Push notification (for closed / backgrounded phones!)
+        try:
+            from .push_service import is_web_push_configured, send_push_to_user
+
+            if is_web_push_configured():
+                asyncio.get_running_loop().run_in_executor(None, send_push_to_user, user_id, payload)
+        except Exception as exc:
+            logger.warning("Web Push dispatch error: %s", exc)
 
     async def start_redis_listener(self) -> None:
         if not self.redis_enabled:

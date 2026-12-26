@@ -258,8 +258,8 @@ class OrderOut(BaseModel):
     payment_status: str
     razorpay_order_id: Optional[str] = None
     razorpay_payment_id: Optional[str] = None
-    rider_name: str
-    rider_phone: str
+    rider_name: Optional[str] = None
+    rider_phone: Optional[str] = None
     cancel_reason: Optional[str] = None
     placed_at: str
     updated_at: str

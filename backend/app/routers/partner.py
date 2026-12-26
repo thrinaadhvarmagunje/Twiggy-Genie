@@ -442,7 +442,8 @@ async def partner_order_action(
         "status": next_status,
         "message": msg,
         "eta_minutes": 0 if next_status in ("DELIVERED", "CANCELLED") else max(3, order.eta_minutes - 5),
-        "rider_name": order.rider_name,
+        "rider_name": order.rider_name if next_status in ("ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED") else None,
+        "rider_phone": order.rider_phone if next_status in ("ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED") else None,
         "created_at": now.isoformat(),
     }
     await hub.publish_order_event(order.user_id, event_payload)

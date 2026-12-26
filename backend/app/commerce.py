@@ -1007,8 +1007,9 @@ def serialize_order(db: Session, order: Order) -> Dict[str, Any]:
         "payment_status": order.payment_status,
         "razorpay_order_id": order.razorpay_order_id,
         "razorpay_payment_id": order.razorpay_payment_id,
-        "rider_name": order.rider_name,
-        "rider_phone": order.rider_phone,
+        # Real Swiggy UX: assign/show rider ONLY after restaurant accepts the order!
+        "rider_name": order.rider_name if order.status in ("ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED") else None,
+        "rider_phone": order.rider_phone if order.status in ("ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED") else None,
         "cancel_reason": order.cancel_reason,
         "placed_at": _as_utc(order.placed_at).isoformat(),
         "updated_at": _as_utc(order.updated_at).isoformat(),

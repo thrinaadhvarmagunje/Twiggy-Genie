@@ -108,6 +108,12 @@ def advance_order_stage_task(order_id: str, target_status: str) -> dict:
             "created_at": now.isoformat(),
         }
         hub.publish_sync_redis(order.user_id, {"type": "order_status", "data": payload})
+        try:
+            from .push_service import send_push_to_user
+
+            send_push_to_user(order.user_id, payload)
+        except Exception as exc:
+            logger.warning("Celery Web Push failed: %s", exc)
         return {"updated": True, "order_id": order.id, "status": target_status}
     finally:
         db.close()

@@ -46,6 +46,14 @@ export const OrderTrackingCard: React.FC<Props> = ({ initialOrder, compact, onUp
           latestOrderEvent.eta_minutes !== undefined
             ? latestOrderEvent.eta_minutes
             : prev.eta_minutes,
+        rider_name:
+          latestOrderEvent.status === "PLACED" || latestOrderEvent.status === "CANCELLED"
+            ? null
+            : latestOrderEvent.rider_name ?? prev.rider_name,
+        rider_phone:
+          latestOrderEvent.status === "PLACED" || latestOrderEvent.status === "CANCELLED"
+            ? null
+            : latestOrderEvent.rider_phone ?? prev.rider_phone,
         events: [
           ...prev.events,
           {
@@ -178,12 +186,24 @@ export const OrderTrackingCard: React.FC<Props> = ({ initialOrder, compact, onUp
 
         {isActive && (
           <div className="mt-3 flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 text-xs text-gray-600">
-              <span className="font-bold text-[#02060C]">Rider:</span> {order.rider_name}
-              <span className="inline-flex items-center gap-1 text-[#1BA672] font-semibold">
-                <Phone className="w-3 h-3" /> {order.rider_phone}
-              </span>
-            </div>
+            {order.status === "PLACED" || !order.rider_name ? (
+              <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl font-semibold">
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>Waiting for restaurant to accept — rider assigned once accepted</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 text-xs text-gray-600 flex-wrap">
+                <span className="font-bold text-[#02060C]">Rider:</span> {order.rider_name}
+                {order.rider_phone && (
+                  <a
+                    href={`tel:${order.rider_phone}`}
+                    className="inline-flex items-center gap-1 text-[#1BA672] font-semibold hover:underline"
+                  >
+                    <Phone className="w-3 h-3" /> {order.rider_phone}
+                  </a>
+                )}
+              </div>
+            )}
             <div className="flex items-center gap-2">
               {canCancel && (
                 <button

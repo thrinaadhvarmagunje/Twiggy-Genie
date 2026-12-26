@@ -157,8 +157,8 @@ export interface Order {
   payment_status: string;
   razorpay_order_id?: string | null;
   razorpay_payment_id?: string | null;
-  rider_name: string;
-  rider_phone: string;
+  rider_name?: string | null;
+  rider_phone?: string | null;
   cancel_reason?: string | null;
   placed_at: string;
   updated_at: string;
