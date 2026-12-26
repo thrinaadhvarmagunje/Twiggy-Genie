@@ -190,12 +190,16 @@ def _next_dish_id(db: Session) -> str:
     return f"D{max_num + 1:04d}"
 
 
-@router.get("/restaurants", dependencies=[Depends(verify_partner_auth)])
+@router.get("/restaurants")
 def list_partner_restaurants(
     city: Optional[str] = None,
+    mine: bool = Query(default=False, description="Only return restaurants owned by logged-in partner"),
+    partner: Optional[User] = Depends(verify_partner_auth),
     db: Session = Depends(get_db),
 ):
     q = db.query(Restaurant)
+    if mine and partner:
+        q = q.filter(Restaurant.owner_user_id == partner.id)
     if city and city.lower() != "all":
         q = q.filter(func.lower(Restaurant.city) == city.strip().lower())
     rests = q.order_by(Restaurant.id.desc()).all()
@@ -225,6 +229,8 @@ def list_partner_restaurants(
                 "price_band": r.price_band,
                 "lat": r.lat,
                 "lng": r.lng,
+                "owner_user_id": r.owner_user_id,
+                "is_mine": bool(partner and r.owner_user_id == partner.id),
                 "dish_count": int(dish_counts.get(r.id, 0)),
                 "active_orders": int(active_counts.get(r.id, 0)),
             }
@@ -233,8 +239,12 @@ def list_partner_restaurants(
     }
 
 
-@router.post("/restaurants", dependencies=[Depends(verify_partner_auth)])
-def register_restaurant(payload: RegisterRestaurantRequest, db: Session = Depends(get_db)):
+@router.post("/restaurants")
+def register_restaurant(
+    payload: RegisterRestaurantRequest,
+    partner: Optional[User] = Depends(verify_partner_auth),
+    db: Session = Depends(get_db),
+):
     city = normalize_city(payload.city)
     c_lat, c_lng, _ = default_city_location(city)
     lat = float(payload.lat) if payload.lat is not None else c_lat
@@ -254,6 +264,7 @@ def register_restaurant(payload: RegisterRestaurantRequest, db: Session = Depend
         open_hours=payload.open_hours.strip() or "10:00-23:00",
         is_open=bool(payload.is_open),
         price_band=int(payload.price_band),
+        owner_user_id=partner.id if partner else None,
     )
     db.add(rest)
     db.commit()
@@ -270,34 +281,48 @@ def register_restaurant(payload: RegisterRestaurantRequest, db: Session = Depend
         "price_band": rest.price_band,
         "lat": rest.lat,
         "lng": rest.lng,
+        "owner_user_id": rest.owner_user_id,
+        "is_mine": True,
         "dish_count": 0,
         "active_orders": 0,
     }
 
 
-@router.patch("/restaurants/{restaurant_id}/status", dependencies=[Depends(verify_partner_auth)])
+def _check_restaurant_ownership(rest: Restaurant, partner: Optional[User]):
+    if partner and rest.owner_user_id and rest.owner_user_id != partner.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You can only manage your own registered restaurant.",
+        )
+
+
+@router.patch("/restaurants/{restaurant_id}/status")
 def toggle_restaurant_status(
     restaurant_id: str,
     payload: ToggleStatusRequest,
+    partner: Optional[User] = Depends(verify_partner_auth),
     db: Session = Depends(get_db),
 ):
     rest = db.query(Restaurant).filter(func.upper(Restaurant.id) == restaurant_id.upper()).first()
     if not rest:
         raise HTTPException(status_code=404, detail="Restaurant not found.")
+    _check_restaurant_ownership(rest, partner)
     rest.is_open = bool(payload.is_open)
     db.commit()
     return {"id": rest.id, "name": rest.name, "is_open": rest.is_open}
 
 
-@router.post("/restaurants/{restaurant_id}/dishes", dependencies=[Depends(verify_partner_auth)])
+@router.post("/restaurants/{restaurant_id}/dishes")
 def add_partner_dish(
     restaurant_id: str,
     payload: AddDishRequest,
+    partner: Optional[User] = Depends(verify_partner_auth),
     db: Session = Depends(get_db),
 ):
     rest = db.query(Restaurant).filter(func.upper(Restaurant.id) == restaurant_id.upper()).first()
     if not rest:
         raise HTTPException(status_code=404, detail="Restaurant not found.")
+    _check_restaurant_ownership(rest, partner)
     vt = payload.veg_type.strip().lower()
     if vt not in ("veg", "egg", "nonveg"):
         raise HTTPException(status_code=400, detail="veg_type must be veg, egg, or nonveg.")
@@ -332,13 +357,22 @@ def add_partner_dish(
     }
 
 
-@router.get("/orders", dependencies=[Depends(verify_partner_auth)])
+@router.get("/orders")
 def list_partner_orders(
     restaurant_id: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
+    mine: bool = Query(default=False, description="Only return orders for logged-in partner's restaurants"),
+    partner: Optional[User] = Depends(verify_partner_auth),
     db: Session = Depends(get_db),
 ):
     q = db.query(Order)
+    if mine and partner:
+        owned_ids = [
+            r[0] for r in db.query(Restaurant.id).filter(Restaurant.owner_user_id == partner.id).all()
+        ]
+        if not owned_ids:
+            return {"orders": [], "owned_restaurants_count": 0}
+        q = q.filter(Order.restaurant_id.in_(owned_ids))
     if restaurant_id and restaurant_id.upper() != "ALL":
         q = q.filter(func.upper(Order.restaurant_id) == restaurant_id.strip().upper())
     if status and status.upper() != "ALL":
@@ -347,10 +381,11 @@ def list_partner_orders(
     return {"orders": [serialize_order(db, o) for o in orders]}
 
 
-@router.post("/orders/{order_id}/action", dependencies=[Depends(verify_partner_auth)])
+@router.post("/orders/{order_id}/action")
 async def partner_order_action(
     order_id: str,
     payload: PartnerOrderActionRequest,
+    partner: Optional[User] = Depends(verify_partner_auth),
     db: Session = Depends(get_db),
 ):
     action = payload.action.strip().lower()
@@ -362,6 +397,9 @@ async def partner_order_action(
     order = db.query(Order).filter(func.upper(Order.id) == order_id.strip().upper()).first()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found.")
+    rest = db.query(Restaurant).filter(Restaurant.id == order.restaurant_id).first()
+    if rest:
+        _check_restaurant_ownership(rest, partner)
     if order.status in ("CANCELLED", "DELIVERED"):
         raise HTTPException(status_code=400, detail=f"Order is already {order.status}.")
 

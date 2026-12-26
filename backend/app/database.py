@@ -59,11 +59,16 @@ def init_db() -> None:
         dialect = engine.dialect.name
         if dialect == "postgresql":
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(24) DEFAULT 'customer'"))
+            conn.execute(text("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR(64)"))
         else:
-            try:
-                conn.execute(text("ALTER TABLE users ADD COLUMN role VARCHAR(24) DEFAULT 'customer'"))
-            except Exception:
-                pass
+            for ddl in (
+                "ALTER TABLE users ADD COLUMN role VARCHAR(24) DEFAULT 'customer'",
+                "ALTER TABLE restaurants ADD COLUMN owner_user_id VARCHAR(64)",
+            ):
+                try:
+                    conn.execute(text(ddl))
+                except Exception:
+                    pass
 
 
 def get_db() -> Generator[Session, None, None]:

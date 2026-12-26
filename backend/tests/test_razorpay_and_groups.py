@@ -127,9 +127,21 @@ def test_partner_register_restaurant_add_dish_and_accept_order(client, eval_toke
     conf_id = client.post("/api/orders/preview", json={}, headers=h).json()["confirmation_id"]
     order_id = client.post("/api/orders/place", json={"confirmation_id": conf_id}, headers=h).json()["order_id"]
 
-    # 4. Partner sees incoming order and manually clicks ACCEPT -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED
-    p_orders = client.get(f"/api/partner/orders?restaurant_id={rest_id}", headers=ph).json()["orders"]
+    # 4. Partner A sees ONLY their own restaurant order via mine=true
+    p_orders = client.get("/api/partner/orders?mine=true", headers=ph).json()["orders"]
     assert any(o["order_id"] == order_id for o in p_orders)
+
+    # 4b. A DIFFERENT Partner B MUST get 403 trying to accept Partner A's order!
+    p2_reg = client.post(
+        "/api/partner/auth/register",
+        json={"owner_name": "Other Owner", "email": "otherpartner@test.in", "password": "Password@123", "city": "Mumbai"},
+    )
+    assert p2_reg.status_code == 200
+    p2h = {"Authorization": f"Bearer {p2_reg.json()['token']}"}
+    assert client.post(f"/api/partner/orders/{order_id}/action", json={"action": "accept"}, headers=p2h).status_code == 403
+    assert client.get("/api/partner/orders?mine=true", headers=p2h).json()["orders"] == []
+
+    # 5. Partner A manually clicks ACCEPT -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED
 
     for action, exp_status in [
         ("accept", "ACCEPTED"),

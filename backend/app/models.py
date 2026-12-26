@@ -66,6 +66,7 @@ class Restaurant(Base):
     open_hours: Mapped[str] = mapped_column(String(40), default="10:00-23:00")
     is_open: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     price_band: Mapped[int] = mapped_column(Integer, default=2, index=True)
+    owner_user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
 
     dishes: Mapped[List["Dish"]] = relationship("Dish", back_populates="restaurant")
 

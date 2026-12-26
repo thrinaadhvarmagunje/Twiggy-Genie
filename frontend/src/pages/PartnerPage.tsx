@@ -93,6 +93,7 @@ export const PartnerPage: React.FC = () => {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<"orders" | "restaurants">("orders");
+  const [myOnly, setMyOnly] = useState<boolean>(true);
   const [restaurants, setRestaurants] = useState<PartnerRestaurant[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedRestId, setSelectedRestId] = useState<string>("ALL");
@@ -144,16 +145,25 @@ export const PartnerPage: React.FC = () => {
   const loadAll = async () => {
     if (!partnerToken) return;
     try {
+      const rParams = new URLSearchParams();
+      if (myOnly) rParams.set("mine", "true");
+      const oParams = new URLSearchParams();
+      if (myOnly) oParams.set("mine", "true");
+      if (selectedRestId !== "ALL") oParams.set("restaurant_id", selectedRestId);
+
       const [rRes, oRes] = await Promise.all([
-        partnerFetch<{ restaurants: PartnerRestaurant[] }>("/api/partner/restaurants", partnerToken),
+        partnerFetch<{ restaurants: PartnerRestaurant[] }>(
+          `/api/partner/restaurants?${rParams.toString()}`,
+          partnerToken,
+        ),
         partnerFetch<{ orders: Order[] }>(
-          `/api/partner/orders${selectedRestId !== "ALL" ? `?restaurant_id=${selectedRestId}` : ""}`,
+          `/api/partner/orders?${oParams.toString()}`,
           partnerToken,
         ),
       ]);
       setRestaurants(rRes.restaurants);
       setOrders(oRes.orders);
-      if (!dRestId && rRes.restaurants.length > 0) {
+      if (rRes.restaurants.length > 0 && !rRes.restaurants.some((x) => x.id === dRestId)) {
         setDRestId(rRes.restaurants[0].id);
       }
     } catch (err) {
@@ -166,9 +176,9 @@ export const PartnerPage: React.FC = () => {
   useEffect(() => {
     if (!partner) return;
     loadAll();
-    const timer = setInterval(loadAll, 6000);
+    const timer = setInterval(loadAll, 5000);
     return () => clearInterval(timer);
-  }, [partner, selectedRestId]);
+  }, [partner, selectedRestId, myOnly]);
 
   const handlePartnerAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -551,24 +561,69 @@ export const PartnerPage: React.FC = () => {
         {/* TAB 1: Incoming Orders */}
         {tab === "orders" && (
           <section className="space-y-4">
-            <div className="flex items-center gap-3 flex-wrap">
-              <span className="text-xs font-bold uppercase text-gray-500">Filter Restaurant:</span>
-              <select
-                value={selectedRestId}
-                onChange={(e) => setSelectedRestId(e.target.value)}
-                className="px-3.5 py-2 rounded-xl bg-white border border-gray-200 text-sm font-bold"
-              >
-                <option value="ALL">All Restaurants</option>
-                {restaurants.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.id} — {r.name} ({r.city})
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="inline-flex p-1 bg-white rounded-xl border border-gray-200 text-xs font-bold">
+                  <button
+                    onClick={() => {
+                      setMyOnly(true);
+                      setSelectedRestId("ALL");
+                    }}
+                    className={`px-3 py-1.5 rounded-lg transition ${
+                      myOnly ? "bg-purple-700 text-white" : "text-gray-600"
+                    }`}
+                  >
+                    My Restaurants Only
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMyOnly(false);
+                      setSelectedRestId("ALL");
+                    }}
+                    className={`px-3 py-1.5 rounded-lg transition ${
+                      !myOnly ? "bg-purple-700 text-white" : "text-gray-600"
+                    }`}
+                  >
+                    All (Demo)
+                  </button>
+                </div>
+
+                <select
+                  value={selectedRestId}
+                  onChange={(e) => setSelectedRestId(e.target.value)}
+                  className="px-3.5 py-2 rounded-xl bg-white border border-gray-200 text-sm font-bold"
+                >
+                  <option value="ALL">
+                    {myOnly ? "All My Restaurants" : "All Restaurants"} ({restaurants.length})
                   </option>
-                ))}
-              </select>
+                  {restaurants.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.id} — {r.name} ({r.city})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full">
+                ● Auto-refreshing every 5s
+              </span>
             </div>
 
             {loading ? (
               <div className="h-44 rounded-3xl bg-white animate-pulse" />
+            ) : myOnly && restaurants.length === 0 ? (
+              <div className="bg-white rounded-3xl p-10 text-center border border-purple-200 space-y-3">
+                <div className="text-5xl">🏪</div>
+                <h3 className="font-extrabold text-lg">No restaurant linked to your account yet</h3>
+                <p className="text-sm text-gray-500 max-w-md mx-auto">
+                  Register your restaurant first to receive incoming customer orders and manage Accept / Preparing / Delivered status live!
+                </p>
+                <button
+                  onClick={() => setTab("restaurants")}
+                  className="px-5 py-2.5 rounded-xl bg-purple-700 text-white font-extrabold text-sm hover:bg-purple-800"
+                >
+                  + Register My Restaurant
+                </button>
+              </div>
             ) : orders.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-gray-100">
                 <div className="text-5xl mb-3">🧾</div>
