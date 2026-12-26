@@ -14,12 +14,13 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..commerce import serialize_order
+from ..config import get_settings
 from ..database import get_db
 from ..eta import default_city_location, normalize_city
 from ..guardrails import detect_prompt_injection, normalize_allergens
@@ -27,7 +28,14 @@ from ..models import Dish, Order, OrderEvent, Restaurant
 from ..simulator import broker
 
 
-router = APIRouter(prefix="/api/partner", tags=["partner"])
+def verify_partner_key(x_partner_key: Optional[str] = Header(default=None)):
+    """Optional production lock: enforces X-Partner-Key when PARTNER_ADMIN_KEY env var is set."""
+    expected = get_settings().partner_admin_key.strip()
+    if expected and x_partner_key != expected:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-Partner-Key header.")
+
+
+router = APIRouter(prefix="/api/partner", tags=["partner"], dependencies=[Depends(verify_partner_key)])
 
 
 STAGE_ORDER = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]

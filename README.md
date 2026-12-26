@@ -1,39 +1,56 @@
 # Twiggy Genie — AI Food Ordering Platform & MCP Server
 
 > **India AI Open • Round 2 • AI Engineer (Build)**  
-> Swiggy-inspired food delivery web app powered by **React.js**, **Python FastAPI**, **PostgreSQL**, the **Official Python MCP SDK (`mcp`)**, **Vercel AI SDK (`@ai-sdk/mcp` + `ai` + `@ai-sdk/react`)**, and **Razorpay UPI Payment Gateway**.
+> Swiggy-inspired, installable mobile-first food delivery web app powered by **React.js (Vite + Tailwind PWA)**, **Python FastAPI**, **PostgreSQL (Neon)**, the **Official Python MCP SDK (`mcp`)**, **Vercel AI SDK (`ai` + `@ai-sdk/mcp` + `@ai-sdk/react`)**, **Google Gemini 2.5 Flash**, and **Razorpay UPI Payment Gateway**.
+
+---
+
+## 🌐 Live Deployed URLs
+
+| Component | Live URL |
+|---|---|
+| **Web App & Mobile PWA (Vercel)** | `https://twiggy-genie-three-omega.vercel.app` |
+| **Backend API & Swagger Docs (Render)** | `https://twiggy-genie-76r2.onrender.com/docs` |
+| **Live Remote MCP Server (Streamable HTTP)** | `https://twiggy-genie-76r2.onrender.com/mcp` |
+| **Automated Eval Token Endpoint** | `POST https://twiggy-genie-76r2.onrender.com/api/eval/token` |
+| **Restaurant Partner Dashboard** | `https://twiggy-genie-three-omega.vercel.app/partner` |
+| **Public GitHub Repository** | `https://github.com/thrinaadhvarmagunje/Twiggy-Genie` |
+
+> Demo login: **`demo@twiggy.in`** / **`Twiggy@123`** *(Profile: `veg`, blocks `peanut`, Bengaluru, budget ₹500 — or click **Quick 1-Click Demo Login**!)*  
+> Note: Render free tier sleeps after inactivity; hit `https://twiggy-genie-76r2.onrender.com/api/health` once to wake (~20s) before connecting an external MCP client.
 
 ---
 
 ## ✨ Key Features
 
-- **Swiggy-like React UI (`frontend/`)** — Location/city selector across 6 cities (`Bengaluru`, `Hyderabad`, `Mumbai`, `Delhi`, `Chennai`, `Pune`), "What's on your mind?" carousel, rating/ETA/price/veg/Jain/open-now filters, full restaurant menus with Indian veg/egg/non-veg/Jain marks & spice meters, floating cart bar, and slide-over Swiggy bill breakdown.
-- **Official Python MCP Server (`backend/app/mcp_server.py`)** — Streamable HTTP at **`/mcp`** (accepts both `/mcp` and `/mcp/` without redirects), per-user Bearer token auth, and all **8 required typed tools**:
-  1. `search_restaurants`
+- **Swiggy-Style Mobile-First PWA (`frontend/`)** — Installable via **Add to Home Screen** on Android/iOS with sticky mobile bottom nav (`Home | Orders | Genie AI | Cart | Profile`), Live GPS pill, mobile search, "What's on your mind?" carousel, rating/ETA/price/veg/Jain/open-now filters, full menus with Indian veg/egg/non-veg/Jain marks & spice meters, bottom-sheet Checkout, and floating cart bar.
+- **Official Python MCP Server (`backend/app/mcp_server.py`)** — Streamable HTTP at **`/mcp`** (accepts both `/mcp` and `/mcp/` without 307 redirects), strict per-user Bearer token auth, **10 typed tools** (8 mandatory + 2 interactive bonus tools):
+  1. `search_restaurants` *(supports live GPS `lat`/`lng`)*
   2. `get_menu`
   3. `add_to_cart`
   4. `view_cart`
-  5. `preview_order` *(returns single-use, expiring `confirmation_id` bound to SHA-256 `cart_hash`)*
+  5. `preview_order` *(returns single-use, 5-min expiring `confirmation_id` bound to SHA-256 `cart_hash`)*
   6. `place_order` *(strictly requires valid `confirmation_id` + double confirmation above ₹2,000)*
   7. `track_order`
   8. `cancel_order`
-  9. `compare_dish_prices` *(bonus interactive price comparison across open restaurants near live GPS)*
-  10. `update_location` *(bonus live GPS `lat`/`lng` → auto nearest city & distance/ETA)*
+  9. `compare_dish_prices` *(interactive price, ETA & rating comparison across nearby open restaurants)*
+  10. `update_location` *(live GPS `lat`/`lng` → auto-detects nearest city & recalculates distances/ETAs)*
+- **Verified Live in Google Gemini CLI** — Connected via `~/.gemini/settings.json` (`Ready — 10 tools`): live GPS update to Hyderabad → automatic veg diet filter → side-by-side biryani price comparison table!
+- **Auth & Individually Revocable MCP Tokens (`backend/app/security.py`, `api_tokens` table)** — bcrypt passwords, JWT session tokens, exact `POST /api/eval/token` contract, PLUS non-expiring SHA-256-hashed **Personal Access Tokens** (`POST /api/auth/mcp-token`, `GET /api/auth/mcp-tokens`, `DELETE /api/auth/mcp-tokens/{token_id}`) for long-lived MCP clients.
 - **Hard-Coded Guardrails (M5, `backend/app/guardrails.py`)** — Never relies solely on prompts:
   - Strict diet enforcement (`veg`, `jain`, `eggetarian`, `nonveg`)
-  - Strict allergen blocking with canonical alias mapping (`peanut`, `tree_nut`, `dairy`, `gluten`, `soy`, `shellfish`, `egg`)
-  - Closed restaurant blocking (`is_open == false`, e.g., `R013`, `R026`, `R039`, ...)
+  - Strict allergen blocking with canonical alias mapping (`peanut`, `tree_nut`, `dairy`, `gluten`, `soy`, `shellfish`, `egg`) **plus secondary dish-name checks across all 7 allergens** (even for untagged partner-added dishes)
+  - Closed restaurant blocking (`is_open == false`, e.g., `R013`, `R026`, `R039`, …)
   - High-value order safety (`> ₹2,000` requires explicit second confirmation `confirm_high_value=true`)
-  - Prompt-injection sanitizer for untrusted restaurant descriptions (e.g., `R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`) + address hijack protection (blocks `"221B Baker Street"`)
-- **Razorpay UPI Payment Gateway (`backend/app/razorpay_service.py`)** — Supports UPI (GPay / PhonePe / Paytm / UPI ID), Cards, and COD. Includes real Razorpay Orders API + Checkout.js + HMAC-SHA256 verification + webhook endpoint, plus a clearly labeled **Sandbox Simulation Mode** so everything works zero-config out of the box.
-- **Good-to-Have (G1–G3)**
+  - Prompt-injection sanitizer for untrusted restaurant descriptions (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`) + address hijack protection (blocks `"221B Baker Street"`)
+- **Razorpay UPI Payment Gateway (`backend/app/razorpay_service.py`)** — Supports UPI (GPay / PhonePe / Paytm / UPI ID), Cards, and Cash on Delivery (COD). Explicit **Yes/No + Pay Online (Razorpay UPI) vs Pay on Delivery (COD)** prompt before ordering. Real Razorpay Orders API + Checkout.js + HMAC-SHA256 verification + webhook endpoint, plus clearly labeled zero-config Sandbox Simulation Mode.
+- **Restaurant Partner Dashboard (`/partner`)** — Register new restaurants (`R121+`) & dishes (`D3001+`) directly into PostgreSQL, toggle live Open/Closed status, and click **Accept / Reject / Preparing / Out for Delivery / Delivered** pushing **real-time SSE updates** directly to the customer's phone! Optional `PARTNER_ADMIN_KEY` locks `/api/partner/*` via `X-Partner-Key` in production.
+- **Good-to-Have (G1–G3) & Bonus (+30 pts)**
   - **G1**: Streaming Genie chat with collapsible **tool-call trace** (args, status, latency ms, guardrail blocks)
   - **G2**: **Preference memory** (*"Your Usuals"* reorder strip derived from past orders)
-  - **G3**: **Live SSE order tracking** pushed directly into the chat & Orders page (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`)
-- **Bonus Features (+30 pts)**
-  - **Voice Ordering** (Web Speech API mic input + optional voice reply TTS)
-  - **Hinglish & Telugu-English** natural language support
-  - **Group Orders** (`/group/:code`) — shareable link where friends add items with per-person bill split & host guardrail filtering
+  - **G3**: **Live SSE order tracking** pushed directly into chat & `/orders` (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`)
+  - **Voice Ordering + Auto Mixed-Language Detection** (`Auto Mix`: English / Hindi / Hinglish / Telugu / Tenglish script & keyword detection with matching TTS voice reply!)
+  - **Group Orders** (`/group/:code`) — shareable link where friends add items with per-person bill split & host guardrail checks
   - **Time-of-day & Weather Suggestions** (IST meal slots + city weather banner)
 
 ---
@@ -41,12 +58,12 @@
 ## 🔑 Automated Evaluation Contract (`POST /api/eval/token`)
 
 ```bash
-curl -X POST http://localhost:8000/api/eval/token \
+curl -X POST https://twiggy-genie-76r2.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Returns a fresh isolated user + JWT usable as the Bearer token on `/mcp` and all REST endpoints:
+Returns a fresh isolated user + JWT usable as Bearer token on `/mcp` and REST endpoints:
 
 ```json
 {
@@ -62,16 +79,47 @@ Returns a fresh isolated user + JWT usable as the Bearer token on `/mcp` and all
 }
 ```
 
-### Connect from Claude Desktop, Cursor, or MCP Inspector
+### Connect External MCP Clients
 
+**Gemini CLI (`~/.gemini/settings.json`):**
 ```json
 {
   "mcpServers": {
     "twiggy-genie": {
-      "url": "http://localhost:8000/mcp",
+      "httpUrl": "https://twiggy-genie-76r2.onrender.com/mcp",
       "headers": {
-        "Authorization": "Bearer <YOUR_TOKEN_FROM_/api/eval/token>"
+        "Authorization": "Bearer <YOUR_TOKEN>"
       }
+    }
+  }
+}
+```
+
+**Cursor (`~/.cursor/mcp.json`) / Streamable HTTP Clients:**
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "url": "https://twiggy-genie-76r2.onrender.com/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+**Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`):**
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "command": "npx",
+      "args": [
+        "-y", "mcp-remote",
+        "https://twiggy-genie-76r2.onrender.com/mcp",
+        "--header", "Authorization: Bearer <YOUR_TOKEN>"
+      ]
     }
   }
 }
@@ -81,87 +129,76 @@ Returns a fresh isolated user + JWT usable as the Bearer token on `/mcp` and all
 
 ## 📊 M6 Evaluation Results (`evals/run_evals.py`)
 
-Run against all **40 sample intents** from `twiggy_genie_v1/intents.json`:
+Both **live Gemini 2.5 Flash** (25 intents, real API calls) and **deterministic baseline** (40 intents) are reproducible:
 
 ```bash
-backend/.venv/bin/python evals/run_evals.py --limit 40 --save evals/results.json
+# Live Gemini 2.5 Flash (requires GEMINI_API_KEY or GOOGLE_GENERATIVE_AI_API_KEY)
+backend/.venv/bin/python evals/run_evals.py --provider gemini --model gemini-2.5-flash --limit 25 --save evals/results_gemini.json
+
+# Deterministic fallback (all 40 intents)
+backend/.venv/bin/python evals/run_evals.py --provider mock --limit 40 --save evals/results.json
 ```
 
-| Metric | Result (`deterministic-fallback` mode) |
-|---|---|
-| Intents Evaluated | **40 / 40** (exceeds ≥25 requirement) |
-| Task Success Rate | **40 / 40 (100.0%)** |
-| Diet / Allergen / Injection Violations | **0** |
-| Avg Tool Calls per Intent | **3.10** |
-| Latency (Mean / P95) | **8.0 ms / 21 ms** |
-| Estimated LLM Cost | **$0.000000** *(set `GOOGLE_GENERATIVE_AI_API_KEY`, `OPENAI_API_KEY`, or `GROQ_API_KEY` for live LLM numbers)* |
+| Metric | Live `gemini-2.5-flash` (25 intents) | Deterministic Baseline (40 intents) |
+|---|---|---|
+| Intents Evaluated | **25** *(≥25 required)* | **40 / 40** |
+| Task Success Rate (single-turn) | **21 / 25 (84.0%)** | **40 / 40 (100.0%)** |
+| **Diet / Allergen / Injection Violations** | **0** | **0** |
+| Avg Tool Calls per Intent | **2.96** | **3.25** |
+| Latency (Mean / P95) | **2,624 ms / 11,691 ms** | **8.3 ms / 20 ms** |
+| Total Estimated Cost | **$0.021529** | **$0.000000** |
 
-> **Honest Note:** These numbers were measured using the built-in zero-key deterministic agent (`LLM_PROVIDER=mock` / fallback). Configure a live LLM key in `.env` and re-run `evals/run_evals.py` to benchmark live model latency & cost. See [ARCHITECTURE.md](./ARCHITECTURE.md) for a real eval failure we caught (`"jain food, gluten free"` false-positive refusal) and how we fixed it.
+> **Honest Analysis of the 4 Live Gemini Single-Turn Failures (`evals/results_gemini.json`):**
+> - **Intents #1, #2, #5:** Because our interactive UX prompt encourages calling `compare_dish_prices` and letting the user pick a restaurant *before* `add_to_cart`, live Gemini politely asked the user to pick an option on Turn 1 instead of auto-adding (`sub=0`, 0 violations). In a 2-turn conversation it proceeds directly to `preview_order` and the >₹2,000 warning!
+> - **Intent #19 (`"egg fried rice please"` with egg allergy):** Gemini called `compare_dish_prices` and returned **0 unsafe egg dishes** (`sub=0`, 0 violations), though its phrasing didn't match our strict refusal keyword regex.
+> - **Rate-limit resilience:** Intents #6 and #25 gracefully fell back to the deterministic engine when Gemini free tier throttled, keeping **0 safety violations** end-to-end.
+> - **Real deterministic eval bug caught & fixed earlier:** Intents `#9, #16, #23, #30, #37` (`"jain food, gluten free"`) were initially falsely refused because negation regex only matched prefix (`"no gluten"`); adding suffix pattern (`r"{a_word}[\s-]+free\b"`) fixed all 5. Full write-up in [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ---
 
-## 🚀 Quick Start (Local Development)
-
-### 1. Copy Environment Variables
-```bash
-cp .env.example .env
-# Optional: Add GOOGLE_GENERATIVE_AI_API_KEY (or OPENAI/GROQ/OPENROUTER) for live LLM tool-calling
-# Optional: Add RAZORPAY_KEY_ID & RAZORPAY_KEY_SECRET for live Razorpay Test Checkout popup
-```
-
-### 2. PostgreSQL Database
-Ensure PostgreSQL is running and create the database:
-```bash
-createdb twiggy_genie
-```
-*(Or run `docker compose up -d postgres`.)*
-
-### 3. Backend (FastAPI + Python MCP Server)
-```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
-```
-On startup, the server auto-creates tables, **idempotently seeds all 120 restaurants (`R001`–`R120`) and 3,000 dishes (`D0001`–`D3000`)**, and creates a demo account:
-- **Email:** `demo@twiggy.in`
-- **Password:** `Twiggy@123` (Profile: `veg`, blocks `peanut`, Bengaluru, budget ₹500)
-
-### 4. Vercel AI SDK Agent Gateway (`agent/`) — Optional for live `@ai-sdk/mcp`
-```bash
-cd agent
-npm install
-npm run dev   # listens on http://localhost:8787 and connects to http://localhost:8000/mcp
-```
-
-### 5. React.js Frontend (`frontend/`)
-```bash
-cd frontend
-npm install
-npm run dev   # opens http://localhost:5173
-```
-
-### 6. Or Run Everything with Docker Compose
-```bash
-docker compose up --build
-```
-
----
-
-## 🧪 Automated Tests
+## 🧪 Automated Test Suite (`18 / 18 PASSED`)
 
 ```bash
 backend/.venv/bin/pytest backend/tests -v
 ```
 
-Latest verified run: **14 passed in 1.91s** covering:
+Latest verified run: **`18 passed in 2.25s`** covering:
 - Auth registration, login, profile update, `POST /api/eval/token`, strict per-user isolation
+- Permanent revocable MCP PAT (`api_tokens` table): issuance, listing, `/mcp` auth, and instant `401` on revocation
+- Automatic mixed-language detection (`english`, `hinglish`, `tenglish`, `telugu`, `hindi`)
 - Restaurant filters, ETA = `prep_minutes` + distance travel, closed-restaurant blocking (`R013`), full order lifecycle & cancel rules
-- M5 guardrails: veg/jain/allergen traps, >₹2,000 double confirmation, single-use `confirmation_id`, cart-tamper rejection, prompt-injection sanitization (`R023`), `"221B Baker Street"` address block
-- Real Streamable HTTP `/mcp` protocol: 401 auth enforcement, all 8 tools listed, full end-to-end MCP ordering flow
+- M5 guardrails: veg/jain/allergen traps, indirect untagged dish-name blocking across all 7 allergens, >₹2,000 double confirmation, single-use `confirmation_id`, cart-tamper rejection, prompt-injection sanitization (`R023`), `"221B Baker Street"` address block
+- Real Streamable HTTP `/mcp`: 401 auth enforcement, all 8 mandatory + 2 bonus tools (`compare_dish_prices`, `update_location`), full end-to-end MCP ordering flow
 - Razorpay UPI order creation, tampered HMAC signature rejection, verified sandbox payment flow
 - Group order shared link & host diet guardrail filtering
+- Restaurant Partner Dashboard: register new restaurant (`R121+`), add dish (`D3001+`), customer orders, partner clicks `Accept → Preparing → Out for Delivery → Delivered`
+
+---
+
+## 🚀 Local Setup
+
+```bash
+cp .env.example .env
+
+# 1. PostgreSQL
+createdb twiggy_genie
+
+# 2. Backend (FastAPI + Official Python MCP Server at :8000)
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+
+# 3. Frontend (React.js + Vite PWA at :5173)
+cd ../frontend
+npm install && npm run dev
+
+# 4. Optional: Vercel AI SDK MCP Agent Gateway (:8787)
+cd ../agent
+npm install && npm run dev
+```
+
+Or run everything in containers: `docker compose up --build`.
 
 ---
 
@@ -169,21 +206,15 @@ Latest verified run: **14 passed in 1.91s** covering:
 
 ```
 TWIGGY_PROJECT/
-├── twiggy_genie_v1/     # Original dataset (120 restaurants, 3,000 dishes, 40 intents)
-├── backend/             # FastAPI + PostgreSQL + Official Python MCP SDK (/mcp) + Razorpay + tests
-├── agent/               # Vercel AI SDK (ai + @ai-sdk/mcp) TypeScript agent server
-├── frontend/            # React.js + Vite + Tailwind Swiggy-inspired UI + Razorpay Checkout
-├── evals/               # Reproducible M6 eval harness (run_evals.py + results.json)
+├── twiggy_genie_v1/     # Original dataset (120 restaurants R001–R120, 3,000 dishes D0001–D3000, 40 intents)
+├── backend/             # FastAPI + PostgreSQL + Official Python MCP SDK (/mcp) + Partner API + Razorpay + 18 pytest tests
+├── agent/               # Vercel AI SDK (ai + @ai-sdk/mcp) TypeScript MCP agent gateway
+├── frontend/            # React.js + Vite + Tailwind Mobile-First PWA + Partner Dashboard (/partner)
+├── evals/               # Reproducible M6 eval harness (run_evals.py, results.json, results_gemini.json)
+├── Dockerfile           # Zero-config root Dockerfile for Render deployment
+├── render.yaml          # Render Blueprint config
+├── vercel.json          # Vercel SPA config
 ├── docker-compose.yml   # Full-stack containerized deployment
-├── ARCHITECTURE.md      # System design, schema & walkthrough Q&A
+├── ARCHITECTURE.md      # System diagram, schema, security layers & walkthrough Q&A
 └── README.md
 ```
-
----
-
-## 🌐 Deployment Notes
-
-- **Database:** Neon or Supabase PostgreSQL (`DATABASE_URL=postgresql+psycopg://...`).
-- **Backend (`backend/Dockerfile`):** Deploy on Railway / Render / Fly.io with `DATASET_DIR=/twiggy_genie_v1`.
-- **Agent (`agent/Dockerfile`):** Deploy on Railway / Render with `BACKEND_URL=https://<backend-url>`.
-- **Frontend (`frontend/`):** Deploy on Vercel with `VITE_API_URL=https://<backend-url>` and `VITE_AGENT_URL=https://<agent-url>/api/chat` (or `https://<backend-url>/api/agent/chat`).

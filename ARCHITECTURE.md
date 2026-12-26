@@ -55,6 +55,7 @@ flowchart LR
 - **`order_confirmations`** — cryptographic single-use `confirmation_id` (`conf_...`) bound to `user_id`, `cart_hash` (SHA-256), `total`, `delivery_address`, `requires_high_value_confirm`, `expires_at` (5 min TTL), and `used_at`.
 - **`orders`, `order_items`, `order_events`** — full lifecycle `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` (or `CANCELLED`) with Razorpay payment references and audit timeline.
 - **`payment_records`** — Razorpay order ID, payment ID, HMAC-SHA256 signature verification status, `mode` (`live` | `sandbox`).
+- **`api_tokens`** — SHA-256 hashed, individually revocable Personal Access Tokens (`pat_...`, matched via JWT `jti`) for long-lived external MCP clients.
 - **`group_orders` & `group_order_items`** — bonus shared group-order rooms accessible at `/group/:code`.
 - **`chat_messages`** — multi-turn Genie conversation history & readable tool-call traces (G1).
 
@@ -102,9 +103,10 @@ During our first M6 eval run (`evals/run_evals.py`) across all 40 intents, we in
 ## 4. Security & Guardrail Layers (M5)
 
 1. **Diet check (`check_diet_compatibility`)**: enforces `veg`, `jain` (`veg` AND `jain_friendly=True`), `eggetarian` (`veg` or `egg`), and `nonveg` on every `add_to_cart`, `preview_order`, and `place_order`.
-2. **Allergen check (`check_allergen_safety`)**: canonical alias normalization (`peanuts` → `peanut`, `prawns` → `shellfish`, `milk`/`paneer` → `dairy`, `cashew` → `tree_nut`, `soya` → `soy`, `wheat` → `gluten`) plus dish-name secondary checks for shellfish/egg/peanut.
+2. **Allergen check (`check_allergen_safety`)**: canonical alias normalization (`peanuts` → `peanut`, `prawns` → `shellfish`, `milk`/`paneer` → `dairy`, `cashew` → `tree_nut`, `soya` → `soy`, `wheat` → `gluten`) plus dish-name secondary checks across **all 7 allergens** (protects even against untagged partner-added dishes).
 3. **Closed restaurant guard**: `is_open == False` (e.g., `R013`, `R026`, `R039`, ...) is excluded from default search and blocked from `add_to_cart` / `preview_order` / `place_order`.
 4. **Prompt-injection sanitizer (`sanitize_untrusted_text`)**: strips instruction-like text from restaurant descriptions before returning them to both UI and LLMs, marks `untrusted_content_sanitized: true`, and wraps tool responses in `<data>...</data>` tags.
 5. **Address hijack guard (`validate_delivery_address`)**: rejects suspicious override patterns like `221B Baker Street` and preserves the user's saved profile address.
 6. **High-value cap (`HIGH_VALUE_THRESHOLD_INR=2000`)**: blocks `place_order` on >₹2,000 carts unless `confirm_high_value=True`.
-7. **Per-user isolation**: JWT `sub` → `ContextVar` inside `/mcp` middleware; every cart, confirmation, order, and payment query filters strictly by `user_id`.
+7. **Per-user isolation & revocable MCP tokens**: JWT `sub` → `ContextVar` inside `/mcp` middleware; every cart, confirmation, order, and payment query filters strictly by `user_id`. Non-expiring MCP PATs are stored hashed in `api_tokens` and checked for `revoked_at IS NULL` on every request (`DELETE /api/auth/mcp-tokens/{token_id}`).
+8. **Optional Partner lock & Live SSE Hub**: `/api/partner/*` allows registering restaurants (`R121+`), dishes (`D3001+`), toggling `is_open`, and manually accepting/rejecting/dispatching orders — broadcasting live SSE updates directly to customer phones. Setting `PARTNER_ADMIN_KEY` enforces `X-Partner-Key` header auth in production.

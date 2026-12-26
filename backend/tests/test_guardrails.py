@@ -121,3 +121,19 @@ def test_prompt_injection_sanitization_and_address_guard(client, eval_token):
     assert menu.status_code == 200
     assert menu.json()["restaurant"]["untrusted_content_sanitized"] is True
     assert "221b baker street" not in menu.json()["restaurant"]["description"].lower()
+
+
+def test_indirect_untagged_allergen_blocked_by_dish_name():
+    from app.guardrails import check_dish_allowed_for_user
+
+    # Even if a newly registered partner dish forgot explicit allergen tags:
+    for user_alg, dish_name in [
+        ("dairy", "Special Butter Paneer Masala"),
+        ("tree_nut", "Royal Kaju Katli"),
+        ("soy", "Crispy Tofu Bowl"),
+        ("gluten", "Garlic Naan"),
+        ("shellfish", "Goan Prawn Curry"),
+    ]:
+        ok, code, _ = check_dish_allowed_for_user("veg", [user_alg], "veg", True, [], dish_name)
+        assert ok is False, f"Expected {dish_name} to be blocked for {user_alg} allergy"
+        assert code == "ALLERGEN_VIOLATION"

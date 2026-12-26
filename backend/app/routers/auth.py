@@ -8,7 +8,7 @@ from ..commerce import update_user_location_service
 from ..database import get_db
 from ..eta import default_city_location, normalize_city
 from ..guardrails import normalize_allergens, normalize_diet
-from ..models import User
+from ..models import ApiToken, User
 from ..schemas import (
     AuthResponse,
     EvalTokenRequest,
@@ -204,18 +204,64 @@ def update_live_location(
 
 
 @router.post("/api/auth/mcp-token")
-def issue_permanent_mcp_token(user: User = Depends(get_current_user)):
+def issue_permanent_mcp_token(
+    payload: dict | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     """
-    Generate a non-expiring Personal Access Token for connecting external MCP clients
-    (Claude Desktop, Cursor, Gemini CLI) anytime without 24h expiry.
+    Generate a non-expiring, individually revocable Personal Access Token stored
+    hashed in `api_tokens` for external MCP clients (Claude Desktop, Cursor, Gemini CLI).
     """
-    pat = create_permanent_mcp_token(user.id, user.email, is_eval=bool(user.is_eval_user))
+    label = (payload or {}).get("label", "MCP Client Token")
+    pat, token_id = create_permanent_mcp_token(
+        user.id, user.email, is_eval=bool(user.is_eval_user), db=db, label=label
+    )
     return {
         "token": pat,
+        "token_id": token_id,
+        "label": label,
         "type": "mcp_pat",
         "expires_in": "never",
+        "revocable": True,
         "user_id": user.id,
         "email": user.email,
         "mcp_endpoint": "/mcp",
-        "warning": "Keep this token private — anyone with it can place orders on your account.",
+        "warning": "Keep this token private — revoke anytime via DELETE /api/auth/mcp-tokens/{token_id}.",
     }
+
+
+@router.get("/api/auth/mcp-tokens")
+def list_mcp_tokens(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = (
+        db.query(ApiToken)
+        .filter(ApiToken.user_id == user.id)
+        .order_by(ApiToken.created_at.desc())
+        .all()
+    )
+    return {
+        "tokens": [
+            {
+                "id": r.id,
+                "label": r.label,
+                "revoked": r.revoked_at is not None,
+                "created_at": r.created_at.isoformat(),
+                "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.delete("/api/auth/mcp-tokens/{token_id}")
+def revoke_mcp_token(
+    token_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rec = db.query(ApiToken).filter(ApiToken.id == token_id, ApiToken.user_id == user.id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Token not found for this user.")
+    rec.revoked_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"revoked": True, "token_id": token_id}

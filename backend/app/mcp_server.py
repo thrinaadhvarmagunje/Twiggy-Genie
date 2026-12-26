@@ -41,8 +41,8 @@ from .commerce import (
     view_cart_service,
 )
 from .database import SessionLocal
-from .models import User
-from .security import decode_access_token
+from .models import ApiToken, User
+from .security import decode_access_token, hash_token
 
 
 # Per-request authenticated user ID isolated via ContextVar
@@ -400,6 +400,10 @@ class MCPBearerAuthMiddleware:
                 raise ValueError("Missing sub")
             db = SessionLocal()
             try:
+                if payload.get("typ") == "mcp_pat" and payload.get("jti"):
+                    rec = db.query(ApiToken).filter(ApiToken.id == payload["jti"]).first()
+                    if not rec or rec.revoked_at is not None or rec.token_hash != hash_token(token):
+                        raise ValueError("MCP token has been revoked")
                 user_exists = db.query(User.id).filter(User.id == user_id).first()
                 if not user_exists:
                     raise ValueError("Unknown user")

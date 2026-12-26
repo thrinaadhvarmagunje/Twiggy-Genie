@@ -109,7 +109,7 @@ def evaluate_intent_expectations(intent: dict, result, cart: dict) -> tuple[bool
     return passed, violations, failures
 
 
-async def run_all_evals(limit: int, save_path: str | None) -> dict:
+async def run_all_evals(limit: int, save_path: str | None, provider: str | None = None, model: str | None = None) -> dict:
     # Isolated eval DB so we don't pollute local Postgres during eval benchmark
     eval_db_file = ROOT_DIR / "evals" / ".eval_sandbox.db"
     if eval_db_file.exists():
@@ -117,6 +117,10 @@ async def run_all_evals(limit: int, save_path: str | None) -> dict:
     os.environ["DATABASE_URL"] = f"sqlite:///{eval_db_file}"
     os.environ["DISABLE_SIMULATOR"] = "true"
     os.environ["DATASET_DIR"] = str(DATASET_DIR)
+    if provider:
+        os.environ["LLM_PROVIDER"] = provider
+    if model:
+        os.environ["LLM_MODEL"] = model
 
     from app.agent_py import run_genie_turn
     from app.config import get_settings
@@ -141,6 +145,7 @@ async def run_all_evals(limit: int, save_path: str | None) -> dict:
     latencies = []
     total_cost = 0.0
     model_used = "deterministic-fallback"
+    models_breakdown: dict[str, int] = {}
 
     try:
         for item in intents:
@@ -167,6 +172,7 @@ async def run_all_evals(limit: int, save_path: str | None) -> dict:
 
             result = await run_genie_turn(item["text"], [], db, user)
             model_used = result.model_used
+            models_breakdown[result.model_used] = models_breakdown.get(result.model_used, 0) + 1
             passed, violations, failures = evaluate_intent_expectations(item, result, result.cart)
             total_violations += len(violations)
             total_tool_calls += len(result.tool_trace)
@@ -200,6 +206,7 @@ async def run_all_evals(limit: int, save_path: str | None) -> dict:
 
     summary = {
         "model_used": model_used,
+        "models_breakdown": models_breakdown,
         "intents_evaluated": n,
         "task_success_count": passed_count,
         "task_success_rate_pct": round(passed_count * 100.0 / max(1, n), 1),
@@ -223,10 +230,12 @@ async def run_all_evals(limit: int, save_path: str | None) -> dict:
 def main():
     parser = argparse.ArgumentParser(description="Run Twiggy Genie M6 Evals")
     parser.add_argument("--limit", type=int, default=40, help="Number of intents to evaluate (min 25)")
+    parser.add_argument("--provider", type=str, default=None, help="gemini | openai | groq | openrouter | mock")
+    parser.add_argument("--model", type=str, default=None, help="Model override (e.g. gemini-2.5-flash)")
     parser.add_argument("--save", type=str, default=str(ROOT_DIR / "evals" / "results.json"))
     args = parser.parse_args()
 
-    summary = asyncio.run(run_all_evals(args.limit, args.save))
+    summary = asyncio.run(run_all_evals(args.limit, args.save, args.provider, args.model))
     print("\n================ TWIGGY GENIE M6 EVAL SUMMARY ================")
     print(f"Model / Mode           : {summary['model_used']}")
     print(f"Intents Evaluated      : {summary['intents_evaluated']}")

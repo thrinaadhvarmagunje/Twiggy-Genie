@@ -1,5 +1,7 @@
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Optional, Tuple
 
 import bcrypt
 import jwt
@@ -9,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .database import get_db
-from .models import User
+from .models import ApiToken, User
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -42,22 +44,41 @@ def create_access_token(user_id: str, email: str, is_eval: bool = False) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def create_permanent_mcp_token(user_id: str, email: str, is_eval: bool = False) -> str:
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_permanent_mcp_token(
+    user_id: str, email: str, is_eval: bool = False, db: Optional[Session] = None, label: str = "MCP Client Token"
+) -> Tuple[str, str]:
     """
-    Issues a non-expiring Personal Access Token specifically for long-lived MCP
-    clients (Claude Desktop, Cursor, Gemini CLI). Still validated against the live
-    Users table on every request so deleting/resetting the user revokes access.
+    Issues a non-expiring, individually revocable Personal Access Token for external
+    MCP clients (Claude Desktop, Cursor, Gemini CLI). Stored as SHA-256 hash in `api_tokens`.
+    Returns (token, token_id).
     """
     settings = get_settings()
     now = datetime.now(timezone.utc)
+    token_id = f"pat_{secrets.token_hex(8)}"
     payload = {
         "sub": user_id,
         "email": email,
         "eval": is_eval,
         "typ": "mcp_pat",
+        "jti": token_id,
         "iat": int(now.timestamp()),
     }
-    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    if db is not None:
+        db.add(
+            ApiToken(
+                id=token_id,
+                user_id=user_id,
+                label=(label or "MCP Client Token")[:120],
+                token_hash=hash_token(token),
+            )
+        )
+        db.commit()
+    return token, token_id
 
 
 def decode_access_token(token: str) -> dict:
@@ -93,6 +114,15 @@ def resolve_user_from_token(token: str, db: Session) -> User:
             detail="Token missing subject claim",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    # Enforce individual revocation for non-expiring MCP PATs
+    if payload.get("typ") == "mcp_pat" and payload.get("jti"):
+        rec = db.query(ApiToken).filter(ApiToken.id == payload["jti"]).first()
+        if not rec or rec.revoked_at is not None or rec.token_hash != hash_token(token):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="MCP token has been revoked",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(

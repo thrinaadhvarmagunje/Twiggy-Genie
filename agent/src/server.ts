@@ -55,9 +55,10 @@ function getLanguageModel() {
     });
     return openrouter(LLM_MODEL || "google/gemini-2.5-flash");
   }
-  if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
+  const geminiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY;
+  if (geminiKey) {
     const google = createGoogleGenerativeAI({
-      apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+      apiKey: geminiKey,
     });
     return google(LLM_MODEL || "gemini-2.5-flash");
   }

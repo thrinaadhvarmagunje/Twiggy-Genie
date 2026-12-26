@@ -297,6 +297,20 @@ class GroupOrderItem(Base):
     dish: Mapped["Dish"] = relationship("Dish")
 
 
+class ApiToken(Base):
+    """Individually revocable Personal Access Tokens (PATs) for external MCP clients."""
+    __tablename__ = "api_tokens"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # pat_... (matches JWT jti)
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    label: Mapped[str] = mapped_column(String(120), default="MCP Client Token")
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ChatMessage(Base):
     __tablename__ = "chat_messages"
 

@@ -93,6 +93,7 @@ def test_permanent_mcp_token_and_auto_language_detection(client, eval_token):
     claims = decode_access_token(pat)
     assert claims["typ"] == "mcp_pat"
     assert "exp" not in claims
+    token_id = body["token_id"]
 
     # Works seamlessly on /api/profile & /mcp
     prof = client.get("/api/profile", headers={"Authorization": f"Bearer {pat}"})
@@ -103,6 +104,25 @@ def test_permanent_mcp_token_and_auto_language_detection(client, eval_token):
         headers={"Authorization": f"Bearer {pat}", "Accept": "application/json, text/event-stream"},
     )
     assert mcp.status_code == 200
+
+    # List active tokens & revoke -> must immediately return 401 on BOTH REST & /mcp!
+    listed = client.get("/api/auth/mcp-tokens", headers={"Authorization": f"Bearer {token}"})
+    assert listed.status_code == 200
+    assert any(t["id"] == token_id and not t["revoked"] for t in listed.json()["tokens"])
+
+    rev = client.delete(f"/api/auth/mcp-tokens/{token_id}", headers={"Authorization": f"Bearer {token}"})
+    assert rev.status_code == 200
+    assert rev.json()["revoked"] is True
+
+    assert client.get("/api/profile", headers={"Authorization": f"Bearer {pat}"}).status_code == 401
+    assert (
+        client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            headers={"Authorization": f"Bearer {pat}", "Accept": "application/json, text/event-stream"},
+        ).status_code
+        == 401
+    )
 
     # Mixed-language detection
     assert detect_language("order spicy biryani under 300") == "english"

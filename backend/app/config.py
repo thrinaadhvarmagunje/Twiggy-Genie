@@ -30,9 +30,17 @@ class Settings(BaseSettings):
     llm_provider: str = "gemini"  # gemini | openai | groq | openrouter | mock
     llm_model: str = "gemini-2.5-flash"
     google_generative_ai_api_key: str = ""
+    gemini_api_key: str = ""
     openai_api_key: str = ""
     groq_api_key: str = ""
     openrouter_api_key: str = ""
+
+    # Optional admin key to lock down /api/partner/* in production (open for demo if empty)
+    partner_admin_key: str = ""
+
+    @property
+    def effective_gemini_api_key(self) -> str:
+        return (self.google_generative_ai_api_key or self.gemini_api_key).strip()
 
     # Razorpay UPI Gateway
     razorpay_key_id: str = ""

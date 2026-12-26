@@ -174,20 +174,21 @@ def check_allergen_safety(
     conflicts = sorted(u_set.intersection(d_list))
 
     # Secondary defense: catch obvious allergen names directly in dish title
+    # (also protects against newly registered / partner-added dishes missing explicit tags!)
     lower_name = (dish_name or "").lower()
     name_hints = {
         "shellfish": ("prawn", "shrimp", "crab", "lobster"),
         "egg": ("egg ", "eggs", "omelette", "egg-", "anda"),
         "peanut": ("peanut", "groundnut"),
-        "dairy": ("paneer", "butter", "cheese", "malai", "cream", "milk", "lassi", "gulab jamun"),
+        "dairy": ("paneer", "butter", "cheese", "malai", "cream", "milk", "lassi", "gulab jamun", "ghee"),
         "tree_nut": ("cashew", "almond", "badam", "kaju", "pistachio", "pista", "walnut"),
+        "soy": ("soya", "soy ", "tofu", "soybean"),
+        "gluten": ("naan", "roti", "paratha", "kulcha", "wheat"),
     }
     for allergen, keywords in name_hints.items():
         if allergen in u_set and allergen not in conflicts:
             if any(kw in lower_name for kw in keywords):
-                # Only treat explicit word hits in dish name when dish_allergens also warns or for clear dish identity
-                if allergen in ("shellfish", "egg", "peanut"):
-                    conflicts.append(allergen)
+                conflicts.append(allergen)
 
     conflicts = sorted(set(conflicts))
     if conflicts:

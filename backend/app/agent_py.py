@@ -921,7 +921,7 @@ async def _run_openai_compat_llm(
         return None
 
     endpoint_map = {
-        "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", settings.google_generative_ai_api_key, settings.llm_model or "gemini-2.5-flash"),
+        "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", settings.effective_gemini_api_key, settings.llm_model or "gemini-2.5-flash"),
         "openai": ("https://api.openai.com/v1/chat/completions", settings.openai_api_key, settings.llm_model or "gpt-4o-mini"),
         "groq": ("https://api.groq.com/openai/v1/chat/completions", settings.groq_api_key, settings.llm_model or "llama-3.3-70b-versatile"),
         "openrouter": ("https://openrouter.ai/api/v1/chat/completions", settings.openrouter_api_key, settings.llm_model or "google/gemini-2.5-flash"),
