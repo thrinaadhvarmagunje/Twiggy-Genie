@@ -22,6 +22,7 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
   const {
     notifications,
     unreadCount,
+    wsConnected,
     browserPermission,
     requestBrowserPermission,
     markAllRead,
@@ -46,15 +47,15 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-3 sm:gap-4">
         {/* Brand + City Selector */}
         <div className="flex items-center gap-5 min-w-0">
-          <Link to="/" className="flex items-center gap-2.5 shrink-0 group">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FC8019] to-[#E05300] flex items-center justify-center shadow-md group-hover:scale-105 transition">
-              <span className="text-white font-extrabold text-xl">T</span>
+          <Link to="/" className="flex items-center gap-2 shrink-0 group">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#FC8019] to-[#E05300] flex items-center justify-center shadow-md group-hover:scale-105 transition shrink-0">
+              <span className="text-white font-extrabold text-lg sm:text-xl">T</span>
             </div>
-            <div className="leading-tight">
-              <div className="font-extrabold text-lg tracking-tight text-[#02060C]">
+            <div className="leading-tight min-w-0">
+              <div className="font-extrabold text-[15px] sm:text-lg tracking-tight text-[#02060C] whitespace-nowrap">
                 Twiggy <span className="text-[#FC8019]">Genie</span>
               </div>
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+              <div className="hidden sm:block text-[10px] font-semibold uppercase tracking-wider text-gray-400">
                 Powered by MCP
               </div>
             </div>
@@ -143,7 +144,7 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
 
         {/* Right Nav Actions (compact on mobile since MobileBottomNav handles tabs!) */}
         <nav className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Mobile quick Live GPS pill */}
+          {/* Mobile quick Live GPS pill (clean non-overlapping width on narrow phones!) */}
           <button
             onClick={async () => {
               const err = await enableLiveLocation();
@@ -151,14 +152,14 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
               else showToast("Live GPS updated!", "ok");
             }}
             disabled={gpsLoading}
-            className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border transition ${
+            className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition max-w-[105px] shrink-0 ${
               liveCoords
                 ? "bg-emerald-50 text-[#1BA672] border-emerald-200"
                 : "bg-orange-50 text-[#FC8019] border-orange-200"
             }`}
           >
-            <LocateFixed className={`w-3.5 h-3.5 ${gpsLoading ? "animate-spin" : ""}`} />
-            <span>{liveCoords ? city : gpsLoading ? "..." : city}</span>
+            <LocateFixed className={`w-3 h-3 shrink-0 ${gpsLoading ? "animate-spin" : ""}`} />
+            <span className="truncate">{gpsLoading ? "..." : city}</span>
           </button>
 
           <Link
@@ -228,9 +229,18 @@ export const Navbar: React.FC<{ onSearch?: (q: string) => void }> = ({ onSearch 
                 onMouseLeave={() => setNotifOpen(false)}
                 className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-12 w-[calc(100vw-24px)] sm:w-80 bg-white rounded-2xl shadow-2xl border border-gray-100 z-50 overflow-hidden"
               >
-                <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
-                  <span className="font-extrabold text-xs text-[#02060C]">
-                    Live Order Updates
+                <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-xs text-[#02060C] flex items-center gap-1.5">
+                    <span>Live Order Updates</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
+                        wsConnected
+                          ? "bg-emerald-50 text-[#1BA672]"
+                          : "bg-amber-50 text-amber-700"
+                      }`}
+                    >
+                      {wsConnected ? "● WS Live" : "● Syncing"}
+                    </span>
                   </span>
                   {browserPermission === "default" && (
                     <button

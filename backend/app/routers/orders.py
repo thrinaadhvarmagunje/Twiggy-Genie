@@ -1,6 +1,6 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,7 @@ from ..commerce import (
 )
 from ..database import get_db
 from ..models import Order, User
+from ..realtime import hub
 from ..schemas import CancelOrderRequest, PlaceOrderRequest, PreviewOrderRequest
 from ..security import get_current_user, resolve_user_from_token
 from ..simulator import advance_order_step_sync, stream_order_events
@@ -131,6 +132,43 @@ async def order_sse_events(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.websocket("/ws/orders")
+async def orders_websocket(
+    websocket: WebSocket,
+    token: Optional[str] = Query(default=None),
+):
+    """
+    Persistent multiplexed WebSocket stream for ALL live order status notifications
+    of the authenticated user (backed by Redis Pub/Sub when REDIS_URL is configured).
+    """
+    if not token:
+        await websocket.close(code=4401)
+        return
+    from ..database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        user = resolve_user_from_token(token, db)
+        user_id = user.id
+    except HTTPException:
+        await websocket.close(code=4401)
+        return
+    finally:
+        db.close()
+
+    await hub.connect(user_id, websocket)
+    try:
+        await websocket.send_json({"type": "connected", "user_id": user_id})
+        while True:
+            msg = await websocket.receive_text()
+            if msg == "ping":
+                await websocket.send_text("pong")
+    except WebSocketDisconnect:
+        hub.disconnect(user_id, websocket)
+    except Exception:
+        hub.disconnect(user_id, websocket)
 
 
 @router.get("/api/preferences/usual")

@@ -15,12 +15,23 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   backend:
     build:
       context: .
       dockerfile: backend/Dockerfile
     environment:
       DATABASE_URL: postgresql+psycopg://twiggy:twiggy_password@postgres:5432/twiggy_genie
+      REDIS_URL: redis://redis:6379/0
       JWT_SECRET: change-me-in-production-64-chars
       CORS_ORIGINS: http://localhost:5173,http://localhost:3000
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
@@ -34,6 +45,22 @@ services:
       - "8000:8000"
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  celery_worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["celery", "-A", "app.celery_app:celery_app", "worker", "--loglevel=info"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://twiggy:twiggy_password@postgres:5432/twiggy_genie
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   agent:

@@ -432,16 +432,19 @@ async def partner_order_action(
     db.commit()
     db.refresh(order)
 
-    # Push REAL-TIME update straight to customer's phone via SSE!
-    await broker.publish(
-        order.id,
-        {
-            "order_id": order.id,
-            "status": next_status,
-            "message": msg,
-            "eta_minutes": 0 if next_status in ("DELIVERED", "CANCELLED") else max(3, order.eta_minutes - 5),
-            "rider_name": order.rider_name,
-            "created_at": now.isoformat(),
-        },
-    )
+    # Push REAL-TIME update straight to customer's phone via WebSocket + Redis Pub/Sub + SSE!
+    from ..realtime import hub
+
+    event_payload = {
+        "order_id": order.id,
+        "user_id": order.user_id,
+        "restaurant_name": rest.name if rest else order.restaurant_id,
+        "status": next_status,
+        "message": msg,
+        "eta_minutes": 0 if next_status in ("DELIVERED", "CANCELLED") else max(3, order.eta_minutes - 5),
+        "rider_name": order.rider_name,
+        "created_at": now.isoformat(),
+    }
+    await hub.publish_order_event(order.user_id, event_payload)
+    await broker.publish(order.id, event_payload)
     return serialize_order(db, order)

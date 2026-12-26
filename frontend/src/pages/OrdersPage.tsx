@@ -35,7 +35,7 @@ export const OrdersPage: React.FC = () => {
               <Package className="w-6 h-6 text-[#FC8019]" /> Your Orders
             </h1>
             <p className="text-sm text-gray-500">
-              Live status updates streamed via SSE (PLACED → DELIVERED)
+              Live status updates via WebSocket &amp; Redis Pub/Sub (PLACED → DELIVERED)
             </p>
           </div>
           <Link

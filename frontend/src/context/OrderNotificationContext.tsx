@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, CheckCircle2, ChefHat, Bike, Clock, X, XCircle } from "lucide-react";
-import { apiFetch, getOrderSseUrl } from "../lib/api";
+import { Bell, Bike, CheckCircle2, ChefHat, Clock, X, XCircle } from "lucide-react";
+import { apiFetch, getOrdersWebSocketUrl } from "../lib/api";
 import type { Order } from "../lib/types";
 import { useAuth } from "./AuthContext";
 
@@ -11,6 +11,7 @@ export interface LiveNotification {
   restaurant_name: string;
   status: string;
   message: string;
+  eta_minutes?: number;
   created_at: string;
   read: boolean;
 }
@@ -18,6 +19,8 @@ export interface LiveNotification {
 interface OrderNotificationContextValue {
   notifications: LiveNotification[];
   unreadCount: number;
+  wsConnected: boolean;
+  latestOrderEvent: LiveNotification | null;
   browserPermission: NotificationPermission | "unsupported";
   requestBrowserPermission: () => Promise<void>;
   markAllRead: () => void;
@@ -28,7 +31,9 @@ const OrderNotificationContext = createContext<OrderNotificationContextValue | n
 
 function playChime() {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
@@ -67,118 +72,176 @@ function statusMeta(status: string) {
 export const OrderNotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const navigate = useNavigate();
 
   const [notifications, setNotifications] = useState<LiveNotification[]>([]);
   const [banner, setBanner] = useState<LiveNotification | null>(null);
+  const [latestOrderEvent, setLatestOrderEvent] = useState<LiveNotification | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
   const [browserPermission, setBrowserPermission] = useState<NotificationPermission | "unsupported">(
     typeof window !== "undefined" && "Notification" in window
       ? Notification.permission
       : "unsupported",
   );
 
-  const streamsRef = useRef<Map<string, EventSource>>(new Map());
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const pingTimerRef = useRef<number | null>(null);
+  const lastStatusMapRef = useRef<Map<string, string>>(new Map());
   const seenKeysRef = useRef<Set<string>>(new Set());
 
-  const fireNotification = useCallback((notif: LiveNotification) => {
-    const dedupeKey = `${notif.order_id}:${notif.status}:${notif.created_at}`;
-    if (seenKeysRef.current.has(dedupeKey)) return;
-    seenKeysRef.current.add(dedupeKey);
+  const fireNotification = useCallback(
+    (notif: LiveNotification) => {
+      const dedupeKey = `${notif.order_id}:${notif.status}`;
+      if (seenKeysRef.current.has(dedupeKey)) return;
+      seenKeysRef.current.add(dedupeKey);
+      lastStatusMapRef.current.set(notif.order_id, notif.status);
 
-    setNotifications((prev) => [notif, ...prev].slice(0, 20));
-    setBanner(notif);
-    playChime();
+      setLatestOrderEvent(notif);
+      setNotifications((prev) => [notif, ...prev].slice(0, 25));
+      setBanner(notif);
+      playChime();
 
-    // Native Browser / Mobile Push Notification when allowed
-    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
-      try {
-        const meta = statusMeta(notif.status);
-        const n = new Notification(`${meta.title} (${notif.order_id})`, {
-          body: `${notif.restaurant_name}: ${notif.message}`,
-          icon: "/icon.svg",
-          tag: `${notif.order_id}-${notif.status}`,
-        });
-        n.onclick = () => {
-          window.focus();
-          navigate("/orders");
-          n.close();
-        };
-      } catch {
-        // ignore mobile browsers requiring SW for Notification constructor
+      if (
+        typeof window !== "undefined" &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        try {
+          const meta = statusMeta(notif.status);
+          const n = new Notification(`${meta.title} (${notif.order_id})`, {
+            body: `${notif.restaurant_name}: ${notif.message}`,
+            icon: "/icon.svg",
+            tag: `${notif.order_id}-${notif.status}`,
+          });
+          n.onclick = () => {
+            window.focus();
+            navigate("/orders");
+            n.close();
+          };
+        } catch {
+          // ignore browsers requiring SW for Notification constructor
+        }
       }
-    }
 
-    setTimeout(() => {
-      setBanner((prev) => (prev?.id === notif.id ? null : prev));
-    }, 6000);
-  }, [navigate]);
+      setTimeout(() => {
+        setBanner((prev) => (prev?.id === notif.id ? null : prev));
+      }, 6500);
+    },
+    [navigate],
+  );
 
-  const attachStreamsForActiveOrders = useCallback(async () => {
-    if (!user) {
-      streamsRef.current.forEach((es) => es.close());
-      streamsRef.current.clear();
-      return;
-    }
+  // Sync status-diff fallback so even if a mobile carrier briefly drops WS, zero updates are ever missed!
+  const syncOrderStatuses = useCallback(async () => {
+    if (!user) return;
     try {
       const res = await apiFetch<{ orders: Order[] }>("/api/orders");
-      const active = res.orders.filter(
-        (o) => !["DELIVERED", "CANCELLED"].includes(o.status),
-      );
-      const activeIds = new Set(active.map((o) => o.order_id));
-
-      // Close finished order streams
-      streamsRef.current.forEach((es, oid) => {
-        if (!activeIds.has(oid)) {
-          es.close();
-          streamsRef.current.delete(oid);
+      for (const ord of res.orders) {
+        const prevStatus = lastStatusMapRef.current.get(ord.order_id);
+        if (!prevStatus) {
+          // First time seeing this order: seed baseline status silently
+          lastStatusMapRef.current.set(ord.order_id, ord.status);
+          seenKeysRef.current.add(`${ord.order_id}:${ord.status}`);
+        } else if (prevStatus !== ord.status) {
+          const latestMsg =
+            ord.events?.[ord.events.length - 1]?.message ||
+            `Order status updated to ${ord.status.replace(/_/g, " ")}`;
+          fireNotification({
+            id: `notif_${ord.order_id}_${ord.status}_${Date.now()}`,
+            order_id: ord.order_id,
+            restaurant_name: ord.restaurant_name,
+            status: ord.status,
+            message: latestMsg,
+            eta_minutes: ord.eta_minutes,
+            created_at: ord.updated_at || new Date().toISOString(),
+            read: false,
+          });
         }
-      });
-
-      // Subscribe to any new active orders
-      for (const ord of active) {
-        if (streamsRef.current.has(ord.order_id)) continue;
-        const es = new EventSource(getOrderSseUrl(ord.order_id));
-        es.addEventListener("status", (ev) => {
-          try {
-            const data = JSON.parse((ev as MessageEvent).data);
-            fireNotification({
-              id: `notif_${ord.order_id}_${Date.now()}`,
-              order_id: ord.order_id,
-              restaurant_name: ord.restaurant_name,
-              status: data.status,
-              message: data.message,
-              created_at: data.created_at || new Date().toISOString(),
-              read: false,
-            });
-            if (["DELIVERED", "CANCELLED"].includes(data.status)) {
-              es.close();
-              streamsRef.current.delete(ord.order_id);
-            }
-          } catch {
-            // ignore malformed event
-          }
-        });
-        es.onerror = () => {
-          es.close();
-          streamsRef.current.delete(ord.order_id);
-        };
-        streamsRef.current.set(ord.order_id, es);
       }
     } catch {
-      // ignore transient network errors
+      // ignore transient network error
     }
   }, [user, fireNotification]);
 
+  // Persistent multiplexed WebSocket (/ws/orders) with auto-reconnect + heartbeat ping
   useEffect(() => {
-    attachStreamsForActiveOrders();
-    const interval = setInterval(attachStreamsForActiveOrders, 8000);
-    return () => {
-      clearInterval(interval);
-      streamsRef.current.forEach((es) => es.close());
-      streamsRef.current.clear();
+    if (!user || !token) {
+      setWsConnected(false);
+      return;
+    }
+
+    let cancelled = false;
+    let attempt = 0;
+
+    const connect = () => {
+      if (cancelled) return;
+      try {
+        const ws = new WebSocket(getOrdersWebSocketUrl());
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          attempt = 0;
+          setWsConnected(true);
+          if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
+          pingTimerRef.current = window.setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) ws.send("ping");
+          }, 20000);
+        };
+
+        ws.onmessage = (ev) => {
+          if (ev.data === "pong") return;
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg?.type === "order_status" && msg.data?.order_id) {
+              const d = msg.data;
+              fireNotification({
+                id: `ws_${d.order_id}_${d.status}_${Date.now()}`,
+                order_id: d.order_id,
+                restaurant_name: d.restaurant_name || "Restaurant",
+                status: d.status,
+                message: d.message || `Order is now ${d.status}`,
+                eta_minutes: d.eta_minutes,
+                created_at: d.created_at || new Date().toISOString(),
+                read: false,
+              });
+            }
+          } catch {
+            // ignore non-json
+          }
+        };
+
+        ws.onclose = () => {
+          setWsConnected(false);
+          if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
+          if (!cancelled) {
+            attempt += 1;
+            const delay = Math.min(10000, 1500 * attempt);
+            reconnectTimerRef.current = window.setTimeout(connect, delay);
+          }
+        };
+
+        ws.onerror = () => {
+          ws.close();
+        };
+      } catch {
+        setWsConnected(false);
+      }
     };
-  }, [attachStreamsForActiveOrders]);
+
+    connect();
+    syncOrderStatuses();
+    // Resilient 4s fallback sync for mobile background/carrier NAT drops
+    const poll = window.setInterval(syncOrderStatuses, 4000);
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      if (pingTimerRef.current) window.clearInterval(pingTimerRef.current);
+      window.clearInterval(poll);
+      wsRef.current?.close();
+    };
+  }, [user?.id, token, fireNotification, syncOrderStatuses]);
 
   const requestBrowserPermission = async () => {
     if (typeof window === "undefined" || !("Notification" in window)) {
@@ -200,55 +263,58 @@ export const OrderNotificationProvider: React.FC<{ children: React.ReactNode }> 
       value={{
         notifications,
         unreadCount,
+        wsConnected,
+        latestOrderEvent,
         browserPermission,
         requestBrowserPermission,
         markAllRead,
-        watchOrdersNow: attachStreamsForActiveOrders,
+        watchOrdersNow: syncOrderStatuses,
       }}
     >
       {children}
 
       {/* Global Swiggy-Style Live Status Banner Toast */}
-      {banner && (() => {
-        const meta = statusMeta(banner.status);
-        const Icon = meta.Icon;
-        return (
-          <div className="fixed top-4 inset-x-4 sm:left-auto sm:right-5 sm:w-96 z-[110] animate-bounce-once">
-            <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden flex items-start gap-3 p-3.5">
-              <div className={`w-10 h-10 rounded-xl ${meta.color} text-white flex items-center justify-center shrink-0`}>
-                <Icon className="w-5 h-5" />
+      {banner &&
+        (() => {
+          const meta = statusMeta(banner.status);
+          const Icon = meta.Icon;
+          return (
+            <div className="fixed top-4 inset-x-3 sm:left-auto sm:right-5 sm:w-96 z-[110]">
+              <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden flex items-start gap-3 p-3.5">
+                <div
+                  className={`w-10 h-10 rounded-xl ${meta.color} text-white flex items-center justify-center shrink-0`}
+                >
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div
+                  className="flex-1 min-w-0 cursor-pointer"
+                  onClick={() => {
+                    setBanner(null);
+                    navigate("/orders");
+                  }}
+                >
+                  <div className="font-extrabold text-sm text-[#02060C] flex items-center gap-1.5">
+                    <Bell className="w-3.5 h-3.5 text-[#FC8019]" />
+                    <span>{meta.title}</span>
+                  </div>
+                  <div className="text-xs font-bold text-[#FC8019] truncate">
+                    {banner.restaurant_name} • {banner.order_id}
+                  </div>
+                  <div className="text-xs text-gray-600 line-clamp-2 mt-0.5">{banner.message}</div>
+                  <div className="text-[11px] font-extrabold text-[#1BA672] mt-1">
+                    Tap to track live →
+                  </div>
+                </div>
+                <button
+                  onClick={() => setBanner(null)}
+                  className="p-1 text-gray-400 hover:text-gray-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <div
-                className="flex-1 min-w-0 cursor-pointer"
-                onClick={() => {
-                  setBanner(null);
-                  navigate("/orders");
-                }}
-              >
-                <div className="font-extrabold text-sm text-[#02060C] flex items-center gap-1.5">
-                  <Bell className="w-3.5 h-3.5 text-[#FC8019]" />
-                  <span>{meta.title}</span>
-                </div>
-                <div className="text-xs font-bold text-[#FC8019] truncate">
-                  {banner.restaurant_name} • {banner.order_id}
-                </div>
-                <div className="text-xs text-gray-600 line-clamp-2 mt-0.5">
-                  {banner.message}
-                </div>
-                <div className="text-[11px] font-extrabold text-[#1BA672] mt-1">
-                  Tap to track live →
-                </div>
-              </div>
-              <button
-                onClick={() => setBanner(null)}
-                className="p-1 text-gray-400 hover:text-gray-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
     </OrderNotificationContext.Provider>
   );
 };

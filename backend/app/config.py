@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     razorpay_key_secret: str = ""
     razorpay_webhook_secret: str = ""
 
+    # Redis & Celery (for distributed WebSocket pub/sub & background order lifecycle tasks)
+    redis_url: str = ""
+
     # Order lifecycle simulator
     simulator_step_seconds: float = 12.0
     disable_simulator: bool = False

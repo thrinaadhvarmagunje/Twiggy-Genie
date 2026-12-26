@@ -81,6 +81,16 @@ export function getOrderSseUrl(orderId: string): string {
   return `${API_BASE}/api/orders/${encodeURIComponent(orderId)}/events?token=${encodeURIComponent(token)}`;
 }
 
+export function getOrdersWebSocketUrl(): string {
+  const token = getStoredToken() || "";
+  if (API_BASE) {
+    const wsBase = API_BASE.replace(/^http/i, "ws").replace(/\/$/, "");
+    return `${wsBase}/ws/orders?token=${encodeURIComponent(token)}`;
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}/ws/orders?token=${encodeURIComponent(token)}`;
+}
+
 export function getAgentChatUrl(): string {
   return import.meta.env.VITE_AGENT_URL || `${API_BASE}/api/agent/chat`;
 }

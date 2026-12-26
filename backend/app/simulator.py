@@ -61,6 +61,14 @@ class OrderEventBroker:
         settings = get_settings()
         if settings.disable_simulator:
             return
+        # Prefer Celery + Redis worker when REDIS_URL is configured
+        try:
+            from .celery_app import schedule_order_lifecycle_celery
+
+            if schedule_order_lifecycle_celery(order_id, settings.simulator_step_seconds):
+                return
+        except Exception:
+            pass
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -71,14 +79,18 @@ class OrderEventBroker:
         self._tasks[order_id] = task
 
     async def _run_lifecycle(self, order_id: str, step_seconds: float) -> None:
+        from .realtime import hub
+
         try:
             for status, message in LIFECYCLE_STEPS:
                 await asyncio.sleep(max(0.5, step_seconds))
                 event_payload = _advance_order_in_db(order_id, status, message)
                 if event_payload is None:
-                    # Order was cancelled or removed
                     return
                 await self.publish(order_id, event_payload)
+                user_id = event_payload.get("user_id")
+                if user_id:
+                    await hub.publish_order_event(user_id, event_payload)
         except asyncio.CancelledError:
             return
         finally:
@@ -109,9 +121,14 @@ def _advance_order_in_db(order_id: str, next_status: str, message: str) -> dict 
             created_at=now,
         )
         db.add(ev)
+        from .models import Restaurant
+
+        rest = db.query(Restaurant).filter(Restaurant.id == order.restaurant_id).first()
         db.commit()
         return {
             "order_id": order.id,
+            "user_id": order.user_id,
+            "restaurant_name": rest.name if rest else order.restaurant_id,
             "status": next_status,
             "message": message,
             "eta_minutes": 0 if next_status == "DELIVERED" else max(3, order.eta_minutes - 5),

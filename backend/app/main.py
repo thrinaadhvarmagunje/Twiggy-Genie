@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import get_settings
 from .database import init_db
 from .mcp_server import MCP_TOOL_NAMES, build_mcp_asgi_app, mcp
+from .realtime import hub
 from .routers import agent, auth, cart, groups, orders, partner, payments, restaurants
 from .seed import seed_database
 
@@ -24,9 +25,14 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("Auto-seed warning: %s", exc)
 
+    # Start Redis Pub/Sub listener if REDIS_URL is configured (for WebSocket + Celery fan-out)
+    await hub.start_redis_listener()
+
     # Start official FastMCP Streamable HTTP session manager cleanly
     async with mcp.session_manager.run():
         yield
+
+    await hub.stop()
 
 
 settings = get_settings()
@@ -81,6 +87,8 @@ def health():
         "status": "ok",
         "service": "twiggy-genie-backend",
         "mcp_endpoint": "/mcp",
+        "websocket_endpoint": "/ws/orders",
+        "redis_enabled": hub.redis_enabled,
         "mcp_tools": MCP_TOOL_NAMES,
         "razorpay_mode": "live" if settings.razorpay_live_configured else "sandbox",
         "llm_provider": settings.llm_provider,

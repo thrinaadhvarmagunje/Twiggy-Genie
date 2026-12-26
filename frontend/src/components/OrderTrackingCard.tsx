@@ -4,11 +4,11 @@ import {
   CheckCircle2,
   ChefHat,
   Clock,
-  FastForward,
   Phone,
   XCircle,
 } from "lucide-react";
-import { apiFetch, getOrderSseUrl } from "../lib/api";
+import { useOrderNotifications } from "../context/OrderNotificationContext";
+import { apiFetch } from "../lib/api";
 import type { Order } from "../lib/types";
 
 const STAGES = [
@@ -28,40 +28,37 @@ interface Props {
 export const OrderTrackingCard: React.FC<Props> = ({ initialOrder, compact, onUpdated }) => {
   const [order, setOrder] = useState<Order>(initialOrder);
   const [busy, setBusy] = useState(false);
+  const { latestOrderEvent } = useOrderNotifications();
 
   useEffect(() => {
     setOrder(initialOrder);
-  }, [initialOrder.order_id]);
+  }, [initialOrder.order_id, initialOrder.status]);
 
-  // G3: Subscribe to real-time SSE updates for active orders
+  // Apply real-time WebSocket / Redis Pub/Sub status updates INSTANTLY without page refresh!
   useEffect(() => {
-    if (order.status === "DELIVERED" || order.status === "CANCELLED") return;
-    const sse = new EventSource(getOrderSseUrl(order.order_id));
-    sse.addEventListener("status", (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data);
-        setOrder((prev) => {
-          const updated: Order = {
-            ...prev,
-            status: data.status,
-            eta_minutes: data.eta_minutes ?? prev.eta_minutes,
-            events: [
-              ...prev.events,
-              { status: data.status, message: data.message, created_at: data.created_at },
-            ],
-          };
-          onUpdated?.(updated);
-          return updated;
-        });
-      } catch {
-        // ignore malformed event
-      }
+    if (!latestOrderEvent || latestOrderEvent.order_id !== order.order_id) return;
+    if (latestOrderEvent.status === order.status) return;
+    setOrder((prev) => {
+      const updated: Order = {
+        ...prev,
+        status: latestOrderEvent.status as Order["status"],
+        eta_minutes:
+          latestOrderEvent.eta_minutes !== undefined
+            ? latestOrderEvent.eta_minutes
+            : prev.eta_minutes,
+        events: [
+          ...prev.events,
+          {
+            status: latestOrderEvent.status,
+            message: latestOrderEvent.message,
+            created_at: latestOrderEvent.created_at,
+          },
+        ],
+      };
+      onUpdated?.(updated);
+      return updated;
     });
-    sse.onerror = () => {
-      sse.close();
-    };
-    return () => sse.close();
-  }, [order.order_id, order.status]);
+  }, [latestOrderEvent]);
 
   const handleCancel = async () => {
     setBusy(true);
@@ -74,19 +71,6 @@ export const OrderTrackingCard: React.FC<Props> = ({ initialOrder, compact, onUp
       onUpdated?.(updated);
     } catch (err) {
       alert(err instanceof Error ? err.message : "Could not cancel order");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleAdvance = async () => {
-    setBusy(true);
-    try {
-      const updated = await apiFetch<Order>(`/api/orders/${order.order_id}/advance`, {
-        method: "POST",
-      });
-      setOrder(updated);
-      onUpdated?.(updated);
     } finally {
       setBusy(false);
     }
@@ -201,21 +185,13 @@ export const OrderTrackingCard: React.FC<Props> = ({ initialOrder, compact, onUp
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                onClick={handleAdvance}
-                disabled={busy}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-orange-50 text-[#FC8019] text-xs font-bold hover:bg-orange-100 transition"
-                title="Fast-forward simulator status for demo"
-              >
-                <FastForward className="w-3 h-3" /> Next Stage
-              </button>
               {canCancel && (
                 <button
                   onClick={handleCancel}
                   disabled={busy}
-                  className="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100 transition"
+                  className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100 transition"
                 >
-                  Cancel
+                  Cancel Order
                 </button>
               )}
             </div>
