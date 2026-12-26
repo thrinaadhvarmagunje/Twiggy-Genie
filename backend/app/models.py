@@ -28,6 +28,7 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(120), default="Twiggy User")
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(24), default="customer")  # customer | partner
     is_eval_user: Mapped[bool] = mapped_column(Boolean, default=False)
 
     city: Mapped[str] = mapped_column(String(80), default="Bengaluru", index=True)

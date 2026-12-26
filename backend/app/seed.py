@@ -111,6 +111,31 @@ def seed_database(db: Session | None = None, dataset_dir: str | Path | None = No
                 )
             )
 
+        # Seed demo restaurant partner user if not present
+        partner_email = "partner@twiggy.in"
+        partner_user = db.query(User).filter(User.email == partner_email).first()
+        if not partner_user:
+            lat, lng, addr = default_city_location("Hyderabad")
+            db.add(
+                User(
+                    id="usr_partner_twiggy",
+                    name="Twiggy Partner (Demo)",
+                    email=partner_email,
+                    password_hash=hash_password("Partner@123"),
+                    role="partner",
+                    is_eval_user=False,
+                    city="Hyderabad",
+                    address_text=addr,
+                    lat=lat,
+                    lng=lng,
+                    diet="nonveg",
+                    allergens=[],
+                    default_budget=1000,
+                )
+            )
+        elif partner_user.role != "partner":
+            partner_user.role = "partner"
+
         db.commit()
         summary = {
             "restaurants_added": added_r,

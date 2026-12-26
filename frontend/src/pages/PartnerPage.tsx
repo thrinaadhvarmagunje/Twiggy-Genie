@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   ChefHat,
   LocateFixed,
+  Lock,
+  LogOut,
   Plus,
   RefreshCw,
   Store,
@@ -12,9 +14,19 @@ import {
 } from "lucide-react";
 import { Navbar } from "../components/Navbar";
 import { useCart } from "../context/CartContext";
-import { apiFetch } from "../lib/api";
 import { ALL_ALLERGENS, ALL_CITIES } from "../lib/cuisineArt";
 import type { Order } from "../lib/types";
+
+const API_BASE = import.meta.env.VITE_API_URL || "";
+const PARTNER_TOKEN_KEY = "twiggy_partner_token";
+
+interface PartnerInfo {
+  id: string;
+  name: string;
+  email: string;
+  city?: string;
+  role: string;
+}
 
 interface PartnerRestaurant {
   id: string;
@@ -43,8 +55,43 @@ const CUISINES = [
   "Healthy",
 ];
 
+async function partnerFetch<T>(path: string, token: string | null, options: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`;
+    try {
+      const data = await res.json();
+      msg = typeof data?.detail === "string" ? data.detail : data?.detail?.message || msg;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  return (await res.json()) as T;
+}
+
 export const PartnerPage: React.FC = () => {
   const { showToast } = useCart();
+
+  // Dedicated Partner Auth state (independent from customer login!)
+  const [partnerToken, setPartnerToken] = useState<string | null>(() =>
+    localStorage.getItem(PARTNER_TOKEN_KEY),
+  );
+  const [partner, setPartner] = useState<PartnerInfo | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authName, setAuthName] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authCity, setAuthCity] = useState("Hyderabad");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
   const [tab, setTab] = useState<"orders" | "restaurants">("orders");
   const [restaurants, setRestaurants] = useState<PartnerRestaurant[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -74,12 +121,34 @@ export const PartnerPage: React.FC = () => {
   const [dAllergens, setDAllergens] = useState<string[]>([]);
   const [dishBusy, setDishBusy] = useState(false);
 
+  // Verify stored partner session on mount
+  useEffect(() => {
+    const t = localStorage.getItem(PARTNER_TOKEN_KEY);
+    if (!t) {
+      setAuthChecking(false);
+      return;
+    }
+    partnerFetch<PartnerInfo>("/api/partner/auth/me", t)
+      .then((info) => {
+        setPartner(info);
+        setPartnerToken(t);
+      })
+      .catch(() => {
+        localStorage.removeItem(PARTNER_TOKEN_KEY);
+        setPartnerToken(null);
+        setPartner(null);
+      })
+      .finally(() => setAuthChecking(false));
+  }, []);
+
   const loadAll = async () => {
+    if (!partnerToken) return;
     try {
       const [rRes, oRes] = await Promise.all([
-        apiFetch<{ restaurants: PartnerRestaurant[] }>("/api/partner/restaurants"),
-        apiFetch<{ orders: Order[] }>(
+        partnerFetch<{ restaurants: PartnerRestaurant[] }>("/api/partner/restaurants", partnerToken),
+        partnerFetch<{ orders: Order[] }>(
           `/api/partner/orders${selectedRestId !== "ALL" ? `?restaurant_id=${selectedRestId}` : ""}`,
+          partnerToken,
         ),
       ]);
       setRestaurants(rRes.restaurants);
@@ -95,10 +164,68 @@ export const PartnerPage: React.FC = () => {
   };
 
   useEffect(() => {
+    if (!partner) return;
     loadAll();
     const timer = setInterval(loadAll, 6000);
     return () => clearInterval(timer);
-  }, [selectedRestId]);
+  }, [partner, selectedRestId]);
+
+  const handlePartnerAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const endpoint = authMode === "login" ? "/api/partner/auth/login" : "/api/partner/auth/register";
+      const body =
+        authMode === "login"
+          ? { email: authEmail, password: authPassword }
+          : { owner_name: authName, email: authEmail, password: authPassword, city: authCity };
+      const res = await partnerFetch<{ token: string; partner: PartnerInfo }>(endpoint, null, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      localStorage.setItem(PARTNER_TOKEN_KEY, res.token);
+      setPartnerToken(res.token);
+      setPartner(res.partner);
+      showToast(`Welcome, ${res.partner.name}!`, "ok");
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Partner login failed");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleDemoPartnerLogin = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const res = await partnerFetch<{ token: string; partner: PartnerInfo }>(
+        "/api/partner/auth/login",
+        null,
+        {
+          method: "POST",
+          body: JSON.stringify({ email: "partner@twiggy.in", password: "Partner@123" }),
+        },
+      );
+      localStorage.setItem(PARTNER_TOKEN_KEY, res.token);
+      setPartnerToken(res.token);
+      setPartner(res.partner);
+      showToast("Signed in as Demo Restaurant Partner!", "ok");
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Demo login failed");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handlePartnerLogout = () => {
+    localStorage.removeItem(PARTNER_TOKEN_KEY);
+    setPartnerToken(null);
+    setPartner(null);
+    setOrders([]);
+    setRestaurants([]);
+    showToast("Signed out of Partner Hub", "ok");
+  };
 
   const handleOrderAction = async (
     orderId: string,
@@ -106,13 +233,17 @@ export const PartnerPage: React.FC = () => {
   ) => {
     setBusyOrder(orderId);
     try {
-      const updated = await apiFetch<Order>(`/api/partner/orders/${orderId}/action`, {
-        method: "POST",
-        body: JSON.stringify({
-          action,
-          ...(action === "reject" ? { reason: "Rejected by restaurant partner" } : {}),
-        }),
-      });
+      const updated = await partnerFetch<Order>(
+        `/api/partner/orders/${orderId}/action`,
+        partnerToken,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            action,
+            ...(action === "reject" ? { reason: "Rejected by restaurant partner" } : {}),
+          }),
+        },
+      );
       setOrders((prev) => prev.map((o) => (o.order_id === orderId ? updated : o)));
       showToast(`Order ${orderId} → ${updated.status} (pushed live to customer!)`, "ok");
     } catch (err) {
@@ -141,20 +272,24 @@ export const PartnerPage: React.FC = () => {
     e.preventDefault();
     setRegBusy(true);
     try {
-      const created = await apiFetch<PartnerRestaurant>("/api/partner/restaurants", {
-        method: "POST",
-        body: JSON.stringify({
-          name: rName,
-          city: rCity,
-          cuisine: rCuisine,
-          description: rDesc,
-          open_hours: rHours,
-          price_band: Number(rBand),
-          lat: rLat ? Number(rLat) : undefined,
-          lng: rLng ? Number(rLng) : undefined,
-          is_open: true,
-        }),
-      });
+      const created = await partnerFetch<PartnerRestaurant>(
+        "/api/partner/restaurants",
+        partnerToken,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            name: rName,
+            city: rCity,
+            cuisine: rCuisine,
+            description: rDesc,
+            open_hours: rHours,
+            price_band: Number(rBand),
+            lat: rLat ? Number(rLat) : undefined,
+            lng: rLng ? Number(rLng) : undefined,
+            is_open: true,
+          }),
+        },
+      );
       setRestaurants((prev) => [created, ...prev]);
       setDRestId(created.id);
       setRName("");
@@ -168,10 +303,14 @@ export const PartnerPage: React.FC = () => {
 
   const handleToggleOpen = async (r: PartnerRestaurant) => {
     try {
-      const res = await apiFetch<{ is_open: boolean }>(`/api/partner/restaurants/${r.id}/status`, {
-        method: "PATCH",
-        body: JSON.stringify({ is_open: !r.is_open }),
-      });
+      const res = await partnerFetch<{ is_open: boolean }>(
+        `/api/partner/restaurants/${r.id}/status`,
+        partnerToken,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ is_open: !r.is_open }),
+        },
+      );
       setRestaurants((prev) =>
         prev.map((item) => (item.id === r.id ? { ...item, is_open: res.is_open } : item)),
       );
@@ -186,8 +325,9 @@ export const PartnerPage: React.FC = () => {
     if (!dRestId) return;
     setDishBusy(true);
     try {
-      const created = await apiFetch<{ id: string; name: string }>(
+      const created = await partnerFetch<{ id: string; name: string }>(
         `/api/partner/restaurants/${dRestId}/dishes`,
+        partnerToken,
         {
           method: "POST",
           body: JSON.stringify({
@@ -212,6 +352,133 @@ export const PartnerPage: React.FC = () => {
     }
   };
 
+  // Show sleek Partner Login / Register Gate if unauthenticated
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#F8F8FA]">
+        <Navbar />
+        <div className="max-w-md mx-auto pt-20 px-4 text-center text-sm font-bold text-gray-500">
+          Checking Partner session...
+        </div>
+      </div>
+    );
+  }
+
+  if (!partner) {
+    return (
+      <div className="min-h-screen bg-[#F8F8FA] pb-24">
+        <Navbar />
+        <main className="max-w-md mx-auto px-4 pt-10">
+          <div className="bg-white rounded-3xl shadow-xl border border-gray-100 p-6 sm:p-8 space-y-5">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#4C1D95] to-[#6D28D9] text-white flex items-center justify-center shadow-lg">
+                <Store className="w-6 h-6" />
+              </div>
+              <div>
+                <h1 className="font-extrabold text-xl text-[#02060C]">Partner Hub Login</h1>
+                <p className="text-xs text-gray-500">
+                  Manage restaurants, menus &amp; live orders
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={handleDemoPartnerLogin}
+              disabled={authBusy}
+              className="w-full py-3 rounded-2xl bg-purple-50 border border-purple-200 text-purple-800 font-extrabold text-sm hover:bg-purple-100 transition disabled:opacity-60"
+            >
+              ⚡ Quick 1-Click Demo Partner Login (partner@twiggy.in)
+            </button>
+
+            <div className="grid grid-cols-2 gap-1 p-1 bg-gray-100 rounded-xl">
+              <button
+                onClick={() => setAuthMode("login")}
+                className={`py-2 rounded-lg text-sm font-bold transition ${
+                  authMode === "login" ? "bg-white shadow text-[#02060C]" : "text-gray-500"
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                onClick={() => setAuthMode("register")}
+                className={`py-2 rounded-lg text-sm font-bold transition ${
+                  authMode === "register" ? "bg-white shadow text-[#02060C]" : "text-gray-500"
+                }`}
+              >
+                Register Partner
+              </button>
+            </div>
+
+            <form onSubmit={handlePartnerAuth} className="space-y-3">
+              {authMode === "register" && (
+                <input
+                  required
+                  type="text"
+                  placeholder="Owner / Manager Name"
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm focus:border-purple-600 focus:outline-none"
+                />
+              )}
+              <input
+                required
+                type="email"
+                placeholder="Partner Email"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm focus:border-purple-600 focus:outline-none"
+              />
+              <input
+                required
+                type="password"
+                placeholder="Password (min 6 chars)"
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm focus:border-purple-600 focus:outline-none"
+              />
+              {authMode === "register" && (
+                <select
+                  value={authCity}
+                  onChange={(e) => setAuthCity(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold"
+                >
+                  {ALL_CITIES.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              )}
+
+              {authError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+                  {authError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="w-full py-3 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-extrabold text-sm flex items-center justify-center gap-2 transition disabled:opacity-60"
+              >
+                <Lock className="w-4 h-4" />
+                <span>
+                  {authBusy
+                    ? "Please wait..."
+                    : authMode === "login"
+                      ? "Sign In to Partner Hub"
+                      : "Create Partner Account"}
+                </span>
+              </button>
+            </form>
+
+            <p className="text-[11px] text-center text-gray-400">
+              Demo credentials: <strong>partner@twiggy.in</strong> / <strong>Partner@123</strong>
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   const activeOrdersCount = orders.filter(
     (o) => !["DELIVERED", "CANCELLED"].includes(o.status),
   ).length;
@@ -225,7 +492,7 @@ export const PartnerPage: React.FC = () => {
         <section className="rounded-3xl bg-gradient-to-r from-[#2D1B69] via-[#4C1D95] to-[#6D28D9] text-white p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-xs font-bold mb-2">
-              <Store className="w-3.5 h-3.5" /> Swiggy-Style Restaurant Partner Hub
+              <Store className="w-3.5 h-3.5" /> Signed in: {partner.name} ({partner.email})
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               Twiggy Genie <span className="text-amber-300">Partner Dashboard</span>
@@ -234,7 +501,7 @@ export const PartnerPage: React.FC = () => {
               Accept / Reject incoming orders (live SSE updates pushed straight to customer phones) &amp; register new restaurants + menus in PostgreSQL.
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-3 shrink-0 flex-wrap">
             <div className="bg-white/15 rounded-2xl px-4 py-3 text-center">
               <div className="text-2xl font-extrabold text-amber-300">{activeOrdersCount}</div>
               <div className="text-[11px] font-semibold">Live Orders</div>
@@ -243,6 +510,12 @@ export const PartnerPage: React.FC = () => {
               <div className="text-2xl font-extrabold">{restaurants.length}</div>
               <div className="text-[11px] font-semibold">Restaurants</div>
             </div>
+            <button
+              onClick={handlePartnerLogout}
+              className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-red-500/80 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+            >
+              <LogOut className="w-4 h-4" /> Logout
+            </button>
           </div>
         </section>
 
@@ -359,7 +632,6 @@ export const PartnerPage: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Manual Partner Controls (push live SSE to customer!) */}
                       <div className="flex gap-2 flex-wrap pt-1">
                         {ord.status === "PLACED" && (
                           <>
@@ -427,7 +699,6 @@ export const PartnerPage: React.FC = () => {
         {/* TAB 2: Register Restaurant & Add Menu Dishes */}
         {tab === "restaurants" && (
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Register New Restaurant Form */}
             <form
               onSubmit={handleRegisterRestaurant}
               className="bg-white rounded-3xl p-6 border border-gray-200 shadow-card space-y-4"
@@ -527,7 +798,6 @@ export const PartnerPage: React.FC = () => {
               </button>
             </form>
 
-            {/* Add Menu Dish Form */}
             <form
               onSubmit={handleAddDish}
               className="bg-white rounded-3xl p-6 border border-gray-200 shadow-card space-y-4"
@@ -646,7 +916,6 @@ export const PartnerPage: React.FC = () => {
               </button>
             </form>
 
-            {/* Open / Closed Live Toggle List */}
             <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-gray-200 shadow-card">
               <h3 className="font-extrabold text-base mb-3">
                 Manage Restaurant Open/Closed Status (Live)

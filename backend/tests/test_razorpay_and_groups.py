@@ -74,6 +74,19 @@ def test_group_order_shared_link_and_guardrail_check(client, eval_token):
 
 
 def test_partner_register_restaurant_add_dish_and_accept_order(client, eval_token):
+    # 0. Unauthenticated partner access MUST return 401; customer token MUST return 403!
+    assert client.get("/api/partner/orders").status_code == 401
+    cust_tok, _ = eval_token(diet="veg", allergens=[], city="Hyderabad", budget=500)
+    assert client.get("/api/partner/orders", headers={"Authorization": f"Bearer {cust_tok}"}).status_code == 403
+
+    # Sign in as seeded Demo Restaurant Partner
+    p_login = client.post(
+        "/api/partner/auth/login",
+        json={"email": "partner@twiggy.in", "password": "Partner@123"},
+    )
+    assert p_login.status_code == 200
+    ph = {"Authorization": f"Bearer {p_login.json()['token']}"}
+
     # 1. Partner registers a new restaurant in Hyderabad
     reg = client.post(
         "/api/partner/restaurants",
@@ -85,6 +98,7 @@ def test_partner_register_restaurant_add_dish_and_accept_order(client, eval_toke
             "lng": 78.485,
             "price_band": 2,
         },
+        headers=ph,
     )
     assert reg.status_code == 200
     rest_id = reg.json()["id"]
@@ -102,19 +116,19 @@ def test_partner_register_restaurant_add_dish_and_accept_order(client, eval_toke
             "prep_minutes": 14,
             "allergens": [],
         },
+        headers=ph,
     )
     assert dish_res.status_code == 200
     dish_id = dish_res.json()["id"]
 
     # 3. Customer orders from that newly registered restaurant
-    token, _ = eval_token(diet="veg", allergens=[], city="Hyderabad", budget=500)
-    h = {"Authorization": f"Bearer {token}"}
+    h = {"Authorization": f"Bearer {cust_tok}"}
     assert client.post("/api/cart/items", json={"dish_id": dish_id, "quantity": 1}, headers=h).status_code == 200
     conf_id = client.post("/api/orders/preview", json={}, headers=h).json()["confirmation_id"]
     order_id = client.post("/api/orders/place", json={"confirmation_id": conf_id}, headers=h).json()["order_id"]
 
     # 4. Partner sees incoming order and manually clicks ACCEPT -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED
-    p_orders = client.get(f"/api/partner/orders?restaurant_id={rest_id}").json()["orders"]
+    p_orders = client.get(f"/api/partner/orders?restaurant_id={rest_id}", headers=ph).json()["orders"]
     assert any(o["order_id"] == order_id for o in p_orders)
 
     for action, exp_status in [
@@ -123,7 +137,7 @@ def test_partner_register_restaurant_add_dish_and_accept_order(client, eval_toke
         ("out_for_delivery", "OUT_FOR_DELIVERY"),
         ("delivered", "DELIVERED"),
     ]:
-        act = client.post(f"/api/partner/orders/{order_id}/action", json={"action": action})
+        act = client.post(f"/api/partner/orders/{order_id}/action", json={"action": action}, headers=ph)
         assert act.status_code == 200
         assert act.json()["status"] == exp_status
 

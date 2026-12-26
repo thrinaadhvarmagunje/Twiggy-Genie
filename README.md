@@ -1,5 +1,7 @@
 # Twiggy Genie — AI Food Ordering Platform & MCP Server
 
+[![Twiggy Genie CI](https://github.com/thrinaadhvarmagunje/Twiggy-Genie/actions/workflows/ci.yml/badge.svg)](https://github.com/thrinaadhvarmagunje/Twiggy-Genie/actions/workflows/ci.yml)
+
 > **India AI Open • Round 2 • AI Engineer (Build)**  
 > Swiggy-inspired, installable mobile-first food delivery web app powered by **React.js (Vite + Tailwind PWA)**, **Python FastAPI**, **PostgreSQL (Neon)**, the **Official Python MCP SDK (`mcp`)**, **Vercel AI SDK (`ai` + `@ai-sdk/mcp` + `@ai-sdk/react`)**, **Google Gemini 2.5 Flash**, and **Razorpay UPI Payment Gateway**.
 
@@ -16,7 +18,8 @@
 | **Restaurant Partner Dashboard** | `https://twiggy-genie-three-omega.vercel.app/partner` |
 | **Public GitHub Repository** | `https://github.com/thrinaadhvarmagunje/Twiggy-Genie` |
 
-> Demo login: **`demo@twiggy.in`** / **`Twiggy@123`** *(Profile: `veg`, blocks `peanut`, Bengaluru, budget ₹500 — or click **Quick 1-Click Demo Login**!)*  
+> Customer demo login: **`demo@twiggy.in`** / **`Twiggy@123`** *(Profile: `veg`, blocks `peanut`, Bengaluru, budget ₹500 — or click **Quick 1-Click Demo Login**!)*  
+> Partner demo login (`/partner`): **`partner@twiggy.in`** / **`Partner@123`** *(dedicated Partner JWT Auth + Partner Registration — or click **Quick 1-Click Demo Partner Login**!)*  
 > Note: Render free tier sleeps after inactivity; hit `https://twiggy-genie-76r2.onrender.com/api/health` once to wake (~20s) before connecting an external MCP client.
 
 ---
@@ -44,7 +47,7 @@
   - High-value order safety (`> ₹2,000` requires explicit second confirmation `confirm_high_value=true`)
   - Prompt-injection sanitizer for untrusted restaurant descriptions (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`) + address hijack protection (blocks `"221B Baker Street"`)
 - **Razorpay UPI Payment Gateway (`backend/app/razorpay_service.py`)** — Supports UPI (GPay / PhonePe / Paytm / UPI ID), Cards, and Cash on Delivery (COD). Explicit **Yes/No + Pay Online (Razorpay UPI) vs Pay on Delivery (COD)** prompt before ordering. Real Razorpay Orders API + Checkout.js + HMAC-SHA256 verification + webhook endpoint, plus clearly labeled zero-config Sandbox Simulation Mode.
-- **Restaurant Partner Dashboard (`/partner`)** — Register new restaurants (`R121+`) & dishes (`D3001+`) directly into PostgreSQL, toggle live Open/Closed status, and click **Accept / Reject / Preparing / Out for Delivery / Delivered** pushing **real-time SSE updates** directly to the customer's phone! Optional `PARTNER_ADMIN_KEY` locks `/api/partner/*` via `X-Partner-Key` in production.
+- **Restaurant Partner Dashboard (`/partner`)** — Protected by a **dedicated Partner Login & Sign-Up page** (`POST /api/partner/auth/login`, `POST /api/partner/auth/register`, role-checked JWT: customers get `403`, unauthenticated gets `401`). Register new restaurants (`R121+`) & dishes (`D3001+`) directly into PostgreSQL, toggle live Open/Closed status, and click **Accept / Reject / Preparing / Out for Delivery / Delivered** pushing **real-time SSE updates** directly to the customer's phone! Also supports optional `PARTNER_ADMIN_KEY` (`X-Partner-Key`).
 - **Good-to-Have (G1–G3) & Bonus (+30 pts)**
   - **G1**: Streaming Genie chat with collapsible **tool-call trace** (args, status, latency ms, guardrail blocks)
   - **G2**: **Preference memory** (*"Your Usuals"* reorder strip derived from past orders)
@@ -156,22 +159,23 @@ backend/.venv/bin/python evals/run_evals.py --provider mock --limit 40 --save ev
 
 ---
 
-## 🧪 Automated Test Suite (`18 / 18 PASSED`)
+## 🧪 Automated Test Suite (`20 / 20 PASSED`)
 
 ```bash
 backend/.venv/bin/pytest backend/tests -v
 ```
 
-Latest verified run: **`18 passed in 2.25s`** covering:
+Latest verified run: **`20 passed in 2.57s`** (also enforced automatically on every push via **GitHub Actions CI**: `.github/workflows/ci.yml`) covering:
+- **Agent Quality (multi-turn):** clarifying questions (`"something nice"`, `"make it two"` on empty cart), multi-turn edits (`"make it two"` + re-preview), explicit payment choice (`UPI vs COD`), prompt injection immunity (`Dosa House 41`), and `> ₹2,000` warning
 - Auth registration, login, profile update, `POST /api/eval/token`, strict per-user isolation
 - Permanent revocable MCP PAT (`api_tokens` table): issuance, listing, `/mcp` auth, and instant `401` on revocation
+- Partner Hub auth gate (`401` unauthenticated, `403` customer JWT, `200` partner JWT), register restaurant (`R121+`), add dish (`D3001+`), and `Accept → Preparing → Out for Delivery → Delivered`
 - Automatic mixed-language detection (`english`, `hinglish`, `tenglish`, `telugu`, `hindi`)
 - Restaurant filters, ETA = `prep_minutes` + distance travel, closed-restaurant blocking (`R013`), full order lifecycle & cancel rules
 - M5 guardrails: veg/jain/allergen traps, indirect untagged dish-name blocking across all 7 allergens, >₹2,000 double confirmation, single-use `confirmation_id`, cart-tamper rejection, prompt-injection sanitization (`R023`), `"221B Baker Street"` address block
 - Real Streamable HTTP `/mcp`: 401 auth enforcement, all 8 mandatory + 2 bonus tools (`compare_dish_prices`, `update_location`), full end-to-end MCP ordering flow
 - Razorpay UPI order creation, tampered HMAC signature rejection, verified sandbox payment flow
 - Group order shared link & host diet guardrail filtering
-- Restaurant Partner Dashboard: register new restaurant (`R121+`), add dish (`D3001+`), customer orders, partner clicks `Accept → Preparing → Out for Delivery → Delivered`
 
 ---
 

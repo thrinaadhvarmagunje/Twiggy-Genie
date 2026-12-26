@@ -50,9 +50,20 @@ def reset_engine(database_url: str | None = None):
 
 
 def init_db() -> None:
+    from sqlalchemy import text
     from . import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    # Safe additive column migration for existing Postgres / SQLite deployments (e.g. Neon)
+    with engine.begin() as conn:
+        dialect = engine.dialect.name
+        if dialect == "postgresql":
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(24) DEFAULT 'customer'"))
+        else:
+            try:
+                conn.execute(text("ALTER TABLE users ADD COLUMN role VARCHAR(24) DEFAULT 'customer'"))
+            except Exception:
+                pass
 
 
 def get_db() -> Generator[Session, None, None]:

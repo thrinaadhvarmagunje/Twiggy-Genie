@@ -24,18 +24,106 @@ from ..config import get_settings
 from ..database import get_db
 from ..eta import default_city_location, normalize_city
 from ..guardrails import detect_prompt_injection, normalize_allergens
-from ..models import Dish, Order, OrderEvent, Restaurant
+from ..models import Dish, Order, OrderEvent, Restaurant, User
+from ..security import create_access_token, hash_password, resolve_user_from_token, verify_password
 from ..simulator import broker
 
 
-def verify_partner_key(x_partner_key: Optional[str] = Header(default=None)):
-    """Optional production lock: enforces X-Partner-Key when PARTNER_ADMIN_KEY env var is set."""
+def verify_partner_auth(
+    authorization: Optional[str] = Header(default=None),
+    x_partner_key: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+) -> Optional[User]:
+    """
+    Requires either:
+    - A valid Partner JWT Bearer token (`role == 'partner'`), OR
+    - Valid `X-Partner-Key` matching `PARTNER_ADMIN_KEY` (when configured).
+    """
     expected = get_settings().partner_admin_key.strip()
-    if expected and x_partner_key != expected:
-        raise HTTPException(status_code=401, detail="Invalid or missing X-Partner-Key header.")
+    if expected and x_partner_key == expected:
+        return None
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        user = resolve_user_from_token(token, db)
+        if user.role != "partner":
+            raise HTTPException(
+                status_code=403,
+                detail="Partner role required. Please sign in on the Partner Login page.",
+            )
+        return user
+    raise HTTPException(
+        status_code=401,
+        detail="Partner authentication required. Sign in at /partner (demo: partner@twiggy.in / Partner@123).",
+    )
 
 
-router = APIRouter(prefix="/api/partner", tags=["partner"], dependencies=[Depends(verify_partner_key)])
+router = APIRouter(prefix="/api/partner", tags=["partner"])
+
+
+class PartnerLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class PartnerRegisterRequest(BaseModel):
+    owner_name: str = Field(..., min_length=2, max_length=120)
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=6, max_length=128)
+    city: str = "Hyderabad"
+
+
+@router.post("/auth/register")
+def partner_register(payload: PartnerRegisterRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(status_code=409, detail="Email is already registered.")
+    city = normalize_city(payload.city)
+    lat, lng, addr = default_city_location(city)
+    user = User(
+        id=f"ptr_{uuid.uuid4().hex[:12]}",
+        name=payload.owner_name.strip(),
+        email=email,
+        password_hash=hash_password(payload.password),
+        role="partner",
+        is_eval_user=False,
+        city=city,
+        address_text=addr,
+        lat=lat,
+        lng=lng,
+        diet="nonveg",
+        allergens=[],
+        default_budget=1000,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    token = create_access_token(user.id, user.email, is_eval=False)
+    return {
+        "token": token,
+        "partner": {"id": user.id, "name": user.name, "email": user.email, "city": user.city, "role": user.role},
+    }
+
+
+@router.post("/auth/login")
+def partner_login(payload: PartnerLoginRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid partner email or password.")
+    if user.role != "partner":
+        raise HTTPException(status_code=403, detail="This account is not a restaurant partner account.")
+    token = create_access_token(user.id, user.email, is_eval=False)
+    return {
+        "token": token,
+        "partner": {"id": user.id, "name": user.name, "email": user.email, "city": user.city, "role": user.role},
+    }
+
+
+@router.get("/auth/me")
+def partner_me(partner: Optional[User] = Depends(verify_partner_auth)):
+    if not partner:
+        return {"id": "admin", "name": "Partner Admin", "email": "admin@twiggy.in", "role": "partner"}
+    return {"id": partner.id, "name": partner.name, "email": partner.email, "city": partner.city, "role": partner.role}
 
 
 STAGE_ORDER = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
@@ -102,7 +190,7 @@ def _next_dish_id(db: Session) -> str:
     return f"D{max_num + 1:04d}"
 
 
-@router.get("/restaurants")
+@router.get("/restaurants", dependencies=[Depends(verify_partner_auth)])
 def list_partner_restaurants(
     city: Optional[str] = None,
     db: Session = Depends(get_db),
@@ -145,7 +233,7 @@ def list_partner_restaurants(
     }
 
 
-@router.post("/restaurants")
+@router.post("/restaurants", dependencies=[Depends(verify_partner_auth)])
 def register_restaurant(payload: RegisterRestaurantRequest, db: Session = Depends(get_db)):
     city = normalize_city(payload.city)
     c_lat, c_lng, _ = default_city_location(city)
@@ -187,7 +275,7 @@ def register_restaurant(payload: RegisterRestaurantRequest, db: Session = Depend
     }
 
 
-@router.patch("/restaurants/{restaurant_id}/status")
+@router.patch("/restaurants/{restaurant_id}/status", dependencies=[Depends(verify_partner_auth)])
 def toggle_restaurant_status(
     restaurant_id: str,
     payload: ToggleStatusRequest,
@@ -201,7 +289,7 @@ def toggle_restaurant_status(
     return {"id": rest.id, "name": rest.name, "is_open": rest.is_open}
 
 
-@router.post("/restaurants/{restaurant_id}/dishes")
+@router.post("/restaurants/{restaurant_id}/dishes", dependencies=[Depends(verify_partner_auth)])
 def add_partner_dish(
     restaurant_id: str,
     payload: AddDishRequest,
@@ -244,7 +332,7 @@ def add_partner_dish(
     }
 
 
-@router.get("/orders")
+@router.get("/orders", dependencies=[Depends(verify_partner_auth)])
 def list_partner_orders(
     restaurant_id: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
@@ -259,7 +347,7 @@ def list_partner_orders(
     return {"orders": [serialize_order(db, o) for o in orders]}
 
 
-@router.post("/orders/{order_id}/action")
+@router.post("/orders/{order_id}/action", dependencies=[Depends(verify_partner_auth)])
 async def partner_order_action(
     order_id: str,
     payload: PartnerOrderActionRequest,
