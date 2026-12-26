@@ -129,6 +129,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({ defaultTab = "orders" 
 
   // Profile form state
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [addressLabel, setAddressLabel] = useState<"Home" | "Work" | "Other">("Home");
   const [editCity, setEditCity] = useState(city);
   const [address, setAddress] = useState("");
   const [diet, setDiet] = useState<"veg" | "jain" | "eggetarian" | "nonveg">("veg");
@@ -149,6 +151,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({ defaultTab = "orders" 
       return;
     }
     setName(user.name);
+    setPhone(user.phone || "");
+    setAddressLabel(
+      user.address_label === "Work" || user.address_label === "Other"
+        ? user.address_label
+        : "Home",
+    );
     setEditCity(user.city);
     setAddress(user.address_text);
     setDiet(user.diet);
@@ -189,6 +197,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({ defaultTab = "orders" 
     try {
       await updateProfile({
         name,
+        phone: phone.trim(),
+        address_label: addressLabel,
         city: editCity,
         address_text: address,
         diet,
@@ -549,6 +559,58 @@ export const AccountPage: React.FC<AccountPageProps> = ({ defaultTab = "orders" 
                   </div>
                 )}
 
+                {/* Save As Label Chips (Home / Work / Other) */}
+                <div>
+                  <label className="block text-xs font-bold text-[#535665] mb-1.5">
+                    Save Address As
+                  </label>
+                  <div className="flex gap-2">
+                    {(["Home", "Work", "Other"] as const).map((lbl) => (
+                      <button
+                        type="button"
+                        key={lbl}
+                        onClick={() => setAddressLabel(lbl)}
+                        className={`px-4 py-1.5 rounded-full text-xs font-extrabold border transition ${
+                          addressLabel === lbl
+                            ? "bg-[#282C3F] text-white border-[#282C3F]"
+                            : "bg-white text-[#535665] border-gray-300 hover:border-gray-500"
+                        }`}
+                      >
+                        {lbl === "Home" ? "🏠 Home" : lbl === "Work" ? "💼 Work" : "📍 Other"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Recipient Name + Mobile Number */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-[#535665] mb-1.5">
+                      Recipient Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Full name for delivery"
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-sm font-medium focus:border-[#FC8019] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#535665] mb-1.5">
+                      Mobile Number
+                    </label>
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+91 98765 43210"
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-sm font-medium focus:border-[#FC8019] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-xs font-bold text-[#535665] mb-1.5">City</label>
                   <select
@@ -601,7 +663,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({ defaultTab = "orders" 
                     <span>Permanent Revocable MCP Tokens</span>
                   </div>
                   <p className="text-xs text-[#686B78]">
-                    Tokens are stored as SHA-256 hashes and never expire until you revoke them.
+                    <strong>Optional:</strong> Only needed if you want to connect an external AI
+                    client (Gemini CLI, Claude Desktop, or Cursor) to <code>/mcp</code>. Normal app
+                    users can safely skip this! Tokens are stored as SHA-256 hashes and never expire
+                    until revoked.
                   </p>
 
                   <div className="flex flex-col sm:flex-row gap-2">

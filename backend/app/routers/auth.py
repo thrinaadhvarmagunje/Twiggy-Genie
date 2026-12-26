@@ -36,6 +36,8 @@ def _serialize_user(user: User) -> UserProfileOut:
         name=user.name,
         email=user.email,
         city=user.city,
+        address_label=getattr(user, "address_label", None) or "Home",
+        phone=getattr(user, "phone", None) or "",
         address_text=user.address_text,
         lat=user.lat,
         lng=user.lng,
@@ -102,6 +104,10 @@ def update_profile(
 ):
     if payload.name is not None:
         user.name = payload.name.strip()
+    if payload.phone is not None:
+        user.phone = payload.phone.strip()[:24]
+    if payload.address_label is not None:
+        user.address_label = payload.address_label.strip()[:24] or "Home"
     if payload.city is not None:
         new_city = normalize_city(payload.city)
         if new_city != user.city:

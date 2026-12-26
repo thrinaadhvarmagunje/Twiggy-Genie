@@ -3,6 +3,8 @@ export interface UserProfile {
   name: string;
   email: string;
   city: string;
+  address_label?: string;
+  phone?: string;
   address_text: string;
   lat: number;
   lng: number;

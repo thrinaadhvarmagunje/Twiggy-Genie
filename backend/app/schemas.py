@@ -36,6 +36,8 @@ class LoginRequest(BaseModel):
 
 class ProfileUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    phone: Optional[str] = Field(default=None, max_length=24)
+    address_label: Optional[str] = Field(default=None, max_length=24)
     city: Optional[str] = None
     address_text: Optional[str] = Field(default=None, max_length=300)
     lat: Optional[float] = None
@@ -60,6 +62,8 @@ class UserProfileOut(BaseModel):
     name: str
     email: str
     city: str
+    address_label: str = "Home"
+    phone: str = ""
     address_text: str
     lat: float
     lng: float

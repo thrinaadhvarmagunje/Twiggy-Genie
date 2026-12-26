@@ -59,6 +59,8 @@ def init_db() -> None:
         dialect = engine.dialect.name
         if dialect == "postgresql":
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(24) DEFAULT 'customer'"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(24) DEFAULT ''"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS address_label VARCHAR(24) DEFAULT 'Home'"))
             conn.execute(text("ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR(64)"))
             conn.execute(text("ALTER TABLE order_confirmations ADD COLUMN IF NOT EXISTS discount INTEGER DEFAULT 0"))
             conn.execute(text("ALTER TABLE order_confirmations ADD COLUMN IF NOT EXISTS coupon_code VARCHAR(32)"))
@@ -67,6 +69,8 @@ def init_db() -> None:
         else:
             for ddl in (
                 "ALTER TABLE users ADD COLUMN role VARCHAR(24) DEFAULT 'customer'",
+                "ALTER TABLE users ADD COLUMN phone VARCHAR(24) DEFAULT ''",
+                "ALTER TABLE users ADD COLUMN address_label VARCHAR(24) DEFAULT 'Home'",
                 "ALTER TABLE restaurants ADD COLUMN owner_user_id VARCHAR(64)",
                 "ALTER TABLE order_confirmations ADD COLUMN discount INTEGER DEFAULT 0",
                 "ALTER TABLE order_confirmations ADD COLUMN coupon_code VARCHAR(32)",

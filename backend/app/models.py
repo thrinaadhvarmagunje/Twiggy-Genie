@@ -32,6 +32,8 @@ class User(Base):
     is_eval_user: Mapped[bool] = mapped_column(Boolean, default=False)
 
     city: Mapped[str] = mapped_column(String(80), default="Bengaluru", index=True)
+    address_label: Mapped[str] = mapped_column(String(24), default="Home")
+    phone: Mapped[str] = mapped_column(String(24), default="")
     address_text: Mapped[str] = mapped_column(String(300), default="MG Road, Bengaluru")
     lat: Mapped[float] = mapped_column(Float, default=12.96801)
     lng: Mapped[float] = mapped_column(Float, default=77.58710)
