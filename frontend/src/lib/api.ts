@@ -94,3 +94,7 @@ export function getOrdersWebSocketUrl(): string {
 export function getAgentChatUrl(): string {
   return import.meta.env.VITE_AGENT_URL || `${API_BASE}/api/agent/chat`;
 }
+
+export function getAgentTranscribeUrl(): string {
+  return `${API_BASE}/api/agent/transcribe`;
+}

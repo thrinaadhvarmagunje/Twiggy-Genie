@@ -24,7 +24,7 @@ import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { useOrderNotifications } from "../context/OrderNotificationContext";
 import { useWakeWord } from "../context/WakeWordContext";
-import { getAgentChatUrl, getStoredToken } from "../lib/api";
+import { getAgentChatUrl, getAgentTranscribeUrl, getStoredToken } from "../lib/api";
 import type { Cart, Order, OrderPreview, ToolTrace } from "../lib/types";
 
 interface PriceComparisonOption {
@@ -155,6 +155,15 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   const revealIntervalRef = useRef<number | null>(null);
   const silenceTimerRef = useRef<number | null>(null);
   const manualStopRef = useRef(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const vadRafRef = useRef<number | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const voiceLangRef = useRef(voiceLang);
+
+  useEffect(() => {
+    voiceLangRef.current = voiceLang;
+  }, [voiceLang]);
 
   // Tell background "Hey Twiggy" wake listener to pause while Genie mic/TTS is active
   useEffect(() => {
@@ -195,6 +204,30 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       window.clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
+    if (vadRafRef.current) {
+      window.cancelAnimationFrame(vadRafRef.current);
+      vadRafRef.current = null;
+    }
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {
+      // ignore
+    }
+    mediaRecorderRef.current = null;
+    try {
+      mediaStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+    } catch {
+      // ignore
+    }
+    mediaStreamRef.current = null;
+    try {
+      audioCtxRef.current?.close();
+    } catch {
+      // ignore
+    }
+    audioCtxRef.current = null;
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -220,11 +253,10 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   };
 
   /**
-   * Continuous pause-tolerant listening:
-   * - `continuous: true` + `interimResults: true` keeps mic open across natural word gaps!
-   * - Smart 2.4-second silence debounce waits until the user actually finishes speaking before auto-sending.
+   * Browser Web Speech API listener (used for explicit EN / HI / TE or as seamless fallback
+   * when Gemini audio transcription is unavailable).
    */
-  const startListening = () => {
+  const startWebSpeechListening = (langOverride?: string) => {
     const w = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionLike;
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
@@ -240,7 +272,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
 
     try {
       const rec = new SR();
-      rec.lang = voiceLang === "auto" ? "en-IN" : voiceLang;
+      rec.lang = langOverride || (voiceLangRef.current === "auto" ? "en-IN" : voiceLangRef.current);
       rec.continuous = true;
       rec.interimResults = true;
       let finalText = "";
@@ -273,7 +305,6 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
 
       const resetSilenceTimer = () => {
         if (silenceTimerRef.current) window.clearTimeout(silenceTimerRef.current);
-        // Generous 2.4s silence gap so natural thinking pauses NEVER cut off mid-sentence!
         silenceTimerRef.current = window.setTimeout(commitTranscript, 2400);
       };
 
@@ -296,7 +327,6 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       };
 
       rec.onerror = (ev) => {
-        // Ignore harmless no-speech events while waiting for user to speak
         if (ev?.error === "no-speech" && !manualStopRef.current) return;
         if (silenceTimerRef.current) {
           window.clearTimeout(silenceTimerRef.current);
@@ -312,7 +342,6 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       rec.onend = () => {
         recognitionRef.current = null;
         if (latestCombined && !submitted && !manualStopRef.current) {
-          // Browser ended early during a pause — send what we captured cleanly
           commitTranscript();
           return;
         }
@@ -329,6 +358,172 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
     } catch {
       setListening(false);
       setVoiceStatus("Tap mic to speak again.");
+    }
+  };
+
+  /**
+   * TRUE Auto-Detect Multilingual Voice Recording (English + Telugu + Hindi + Tenglish + Hinglish):
+   * Records raw audio via MediaRecorder with live AnalyserNode silence detection (2.2s pause tolerance),
+   * then transcribes via Gemini 2.5 Flash native audio (`POST /api/agent/transcribe`).
+   * Seamlessly falls back to Web Speech API if unavailable or rate-limited!
+   */
+  const startAutoGeminiListening = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      startWebSpeechListening("en-IN");
+      return;
+    }
+    stopSpeaking();
+    stopListening();
+    manualStopRef.current = false;
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : MediaRecorder.isTypeSupported("audio/mp4")
+            ? "audio/mp4"
+            : "";
+
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      mediaRecorderRef.current = recorder;
+
+      // Volume-based VAD so natural pauses between words NEVER cut off!
+      let spokeAtLeastOnce = false;
+      let lastLoudTs = Date.now();
+      const startTs = Date.now();
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const audioCtx = new AC();
+      audioCtxRef.current = audioCtx;
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+
+      const checkSilence = () => {
+        if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== "recording") return;
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = (buf[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / buf.length);
+        const now = Date.now();
+        if (rms > 0.025) {
+          spokeAtLeastOnce = true;
+          lastLoudTs = now;
+        }
+        // Auto-stop after 2.2s quiet following speech, or 14s max clip
+        if ((spokeAtLeastOnce && now - lastLoudTs > 2200) || now - startTs > 14000) {
+          try {
+            recorder.stop();
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        vadRafRef.current = window.requestAnimationFrame(checkSilence);
+      };
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        if (vadRafRef.current) {
+          window.cancelAnimationFrame(vadRafRef.current);
+          vadRafRef.current = null;
+        }
+        stream.getTracks().forEach((tr) => tr.stop());
+        mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        try {
+          audioCtx.close();
+        } catch {
+          // ignore
+        }
+        audioCtxRef.current = null;
+        setListening(false);
+
+        if (manualStopRef.current && chunks.length === 0) return;
+        if (chunks.length === 0 || !spokeAtLeastOnce) {
+          setVoiceStatus("Didn't hear anything — tap mic and speak in EN / తెలుగు / हिंदी!");
+          return;
+        }
+
+        const blob = new Blob(chunks, { type: mimeType || "audio/webm" });
+        setVoiceStatus("Transcribing (Auto: EN / తెలుగు / हिंदी / Mix)...");
+        try {
+          const b64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || ""));
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+          });
+          const token = getStoredToken();
+          const resp = await fetch(getAgentTranscribeUrl(), {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({
+              audio_base64: b64,
+              mime_type: (mimeType || "audio/webm").split(";")[0],
+            }),
+          });
+          if (!resp.ok) {
+            throw new Error("Transcribe fallback");
+          }
+          const data = (await resp.json()) as {
+            transcript?: string;
+            detected_language?: string;
+          };
+          const transcript = (data.transcript || "").trim();
+          if (!transcript) {
+            setVoiceStatus("Didn't catch that — tap mic to try again.");
+            return;
+          }
+          if (data.detected_language) setDetectedLangBadge(data.detected_language);
+          setInput(transcript);
+          setVoiceStatus(`Heard (${data.detected_language || "auto"}): "${transcript}"`);
+          window.setTimeout(() => {
+            sendMessageRef.current(transcript);
+          }, 80);
+        } catch {
+          setVoiceStatus("Auto audio unavailable — switching to browser mic...");
+          startWebSpeechListening("en-IN");
+        }
+      };
+
+      recorder.start(250);
+      setListening(true);
+      setVoiceStatus("Auto-Listening: Speak in EN, తెలుగు, हिंदी, Tenglish or Hinglish...");
+      vadRafRef.current = window.requestAnimationFrame(checkSilence);
+    } catch {
+      // Permission denied or unsupported -> clean fallback to Web Speech API
+      startWebSpeechListening("en-IN");
+    }
+  };
+
+  /**
+   * Smart mic launcher:
+   * - In `auto` mode -> Gemini 2.5 Flash native audio auto-detects EN / తెలుగు / हिंदी / Tenglish / Hinglish!
+   * - In explicit EN / HI / TE mode -> instant browser Web Speech API!
+   */
+  const startListening = () => {
+    if (voiceLangRef.current === "auto") {
+      startAutoGeminiListening();
+    } else {
+      startWebSpeechListening(voiceLangRef.current);
     }
   };
 
@@ -693,9 +888,9 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
             value={voiceLang}
             onChange={(e) => handleVoiceLangChange(e.target.value as "auto" | "en-IN" | "hi-IN" | "te-IN")}
             className="px-2 py-1.5 rounded-xl text-[11px] font-bold border border-gray-200 bg-white text-gray-600"
-            title="Switch speech recognition language (choose Telugu/Hindi for native script!)"
+            title="Auto uses Gemini 2.5 Flash audio to auto-detect EN, తెలుగు, हिंदी, Tenglish & Hinglish!"
           >
-            <option value="auto">Mix</option>
+            <option value="auto">Auto (All)</option>
             <option value="en-IN">EN</option>
             <option value="hi-IN">हिंदी</option>
             <option value="te-IN">తెలుగు</option>

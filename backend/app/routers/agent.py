@@ -1,18 +1,112 @@
+import base64
 import uuid
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, Depends
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from ..agent_py import run_genie_turn, stream_genie_sse
+from ..agent_py import detect_language, run_genie_turn, stream_genie_sse
+from ..config import get_settings
 from ..database import get_db
 from ..models import ChatMessage, User
 from ..schemas import AgentChatRequest
-from ..security import get_current_user
+from ..security import get_current_user, get_optional_user
 
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
+
+
+class TranscribeRequest(BaseModel):
+    audio_base64: str
+    mime_type: str = "audio/webm"
+
+
+@router.post("/transcribe")
+async def transcribe_voice_auto(
+    payload: TranscribeRequest,
+    _user: User | None = Depends(get_optional_user),
+):
+    """
+    TRUE automatic multilingual voice transcription using Gemini 2.5 Flash native audio.
+    Accurately transcribes English, Telugu (తెలుగు), Hindi (हिंदी), Tenglish, Hinglish,
+    and mid-sentence code-switching WITHOUT requiring manual language selection!
+    """
+    settings = get_settings()
+    api_key = settings.effective_gemini_api_key
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "NO_GEMINI_KEY", "message": "Gemini API key not configured for auto audio transcription."},
+        )
+
+    raw_b64 = (payload.audio_base64 or "").strip()
+    if "," in raw_b64:
+        raw_b64 = raw_b64.split(",", 1)[1]
+    if not raw_b64:
+        raise HTTPException(status_code=400, detail={"code": "EMPTY_AUDIO", "message": "Empty audio payload."})
+
+    # Guard size (~8 MB binary max)
+    try:
+        raw_bytes = base64.b64decode(raw_b64, validate=False)
+    except Exception:
+        raise HTTPException(status_code=400, detail={"code": "INVALID_AUDIO", "message": "Invalid base64 audio."})
+    if len(raw_bytes) < 400:
+        return {"transcript": "", "detected_language": "english", "engine": "gemini-2.5-flash"}
+    if len(raw_bytes) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail={"code": "AUDIO_TOO_LARGE", "message": "Audio clip too large."})
+
+    mime = (payload.mime_type or "audio/webm").split(";")[0].strip().lower()
+    if mime not in ("audio/webm", "audio/mp4", "audio/ogg", "audio/wav", "audio/mpeg", "audio/aac", "audio/x-m4a"):
+        mime = "audio/webm"
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+    prompt = (
+        "Transcribe this Indian food-ordering voice clip accurately in the EXACT language or code-mixed style spoken "
+        "(English, Telugu in Telugu script, Hindi in Devanagari script, Tenglish, Hinglish, or mixed). "
+        "Keep numbers and prices as digits (e.g., 2, 300, 350). "
+        "Return ONLY the spoken transcript text with no quotes, labels, or explanations. "
+        "If the audio is silence or unintelligible noise, return an empty string."
+    )
+    body = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt},
+                    {"inline_data": {"mime_type": mime, "data": raw_b64}},
+                ]
+            }
+        ],
+        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 200},
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(url, json=body)
+            if resp.status_code != 200:
+                raise HTTPException(
+                    status_code=503,
+                    detail={"code": "TRANSCRIBE_UNAVAILABLE", "message": f"Gemini audio status {resp.status_code}"},
+                )
+            data = resp.json()
+            candidates = data.get("candidates") or []
+            parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
+            transcript = " ".join(p.get("text", "") for p in parts).strip().strip('"').strip("'")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "TRANSCRIBE_ERROR", "message": str(exc)[:160]},
+        )
+
+    return {
+        "transcript": transcript,
+        "detected_language": detect_language(transcript),
+        "engine": "gemini-2.5-flash",
+    }
 
 
 def _extract_text(content: Any, parts: Any = None) -> str:
