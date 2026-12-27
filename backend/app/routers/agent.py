@@ -64,13 +64,16 @@ async def transcribe_voice_auto(
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
     prompt = (
-        "You are a strict speech-to-text transcriber. Listen carefully to the audio clip.\n"
+        "You are a strict speech-to-text transcriber for an Indian food-ordering app.\n"
         "RULES:\n"
-        "1. If the audio is silent, faint background noise, fan/AC hum, breathing, clicks, or has NO clear human speech, "
+        "1. If the audio is silent, faint room/fan/AC hum, breathing, clicks, or has NO clear human speech, "
         "return EXACTLY: NO_SPEECH\n"
-        "2. NEVER guess, invent, or hallucinate words or food orders when speech is absent or unclear.\n"
-        "3. Only if clear human speech is actually heard, transcribe it accurately in the EXACT language or code-mixed style spoken "
+        "2. NEVER guess, invent, or hallucinate words or dishes when speech is absent or unclear.\n"
+        "3. When clear human speech IS heard, transcribe it faithfully in the EXACT language or code-mixed style spoken "
         "(English, Telugu in Telugu script, Hindi in Devanagari script, Tenglish, Hinglish, or mixed). "
+        "Common terms when actually spoken: biryani, kaju fried rice, paneer, masala dosa, idli, vada, punugulu, "
+        "pesarattu, manchurian, butter chicken, naan, curd rice, veg, jain, spicy, mild, under, Razorpay, UPI, COD, "
+        "pay on delivery, Home, Work, yes, no, order, cancel. "
         "Keep numbers and prices as digits (e.g., 2, 300, 350).\n"
         "4. Return ONLY the transcript text (or NO_SPEECH) with no quotes, labels, or explanations."
     )
@@ -83,12 +86,20 @@ async def transcribe_voice_auto(
                 ]
             }
         ],
-        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 200},
+        "generationConfig": {
+            "temperature": 0.0,
+            "maxOutputTokens": 256,
+            "thinkingConfig": {"thinkingBudget": 0},
+        },
     }
 
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(url, json=body)
+            # Safe retry if an API revision rejects thinkingConfig
+            if resp.status_code == 400 and "thinking" in resp.text.lower():
+                body["generationConfig"].pop("thinkingConfig", None)
+                resp = await client.post(url, json=body)
             if resp.status_code != 200:
                 raise HTTPException(
                     status_code=503,
