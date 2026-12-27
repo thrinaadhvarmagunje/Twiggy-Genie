@@ -347,6 +347,25 @@ class ChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class UserAddress(Base):
+    """Multiple saved delivery addresses per user (Home / Work / Other)."""
+    __tablename__ = "user_addresses"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    label: Mapped[str] = mapped_column(String(24), default="Home")
+    recipient_name: Mapped[str] = mapped_column(String(120), default="")
+    phone: Mapped[str] = mapped_column(String(24), default="")
+    address_text: Mapped[str] = mapped_column(String(300))
+    city: Mapped[str] = mapped_column(String(80), default="Bengaluru")
+    lat: Mapped[float] = mapped_column(Float, default=12.96801)
+    lng: Mapped[float] = mapped_column(Float, default=77.58710)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class OrderReview(Base):
     """Verified customer ratings & reviews submitted after order is DELIVERED."""
     __tablename__ = "order_reviews"

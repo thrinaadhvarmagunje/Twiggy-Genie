@@ -47,6 +47,17 @@ class ProfileUpdateRequest(BaseModel):
     default_budget: Optional[int] = Field(default=None, ge=50, le=50000)
 
 
+class UserAddressCreate(BaseModel):
+    label: str = Field(default="Home", max_length=24)
+    recipient_name: Optional[str] = Field(default="", max_length=120)
+    phone: Optional[str] = Field(default="", max_length=24)
+    address_text: str = Field(..., min_length=3, max_length=300)
+    city: str = "Bengaluru"
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    is_default: bool = False
+
+
 class EvalTokenRequest(BaseModel):
     """Exact required automated-eval contract: POST /api/eval/token"""
     diet: str = "nonveg"

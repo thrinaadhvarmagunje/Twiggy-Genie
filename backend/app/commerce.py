@@ -41,6 +41,7 @@ from .models import (
     PaymentRecord,
     Restaurant,
     User,
+    UserAddress,
 )
 from .simulator import CANCELLABLE_STATUSES, broker
 
@@ -779,20 +780,48 @@ def preview_order_service(
     db.add(conf)
     db.commit()
 
+    saved_rows = (
+        db.query(UserAddress)
+        .filter(UserAddress.user_id == user.id)
+        .order_by(UserAddress.is_default.desc(), UserAddress.created_at.desc())
+        .all()
+    )
+    saved_addresses = [
+        {
+            "id": a.id,
+            "label": a.label,
+            "recipient_name": a.recipient_name,
+            "phone": a.phone,
+            "address_text": a.address_text,
+            "city": a.city,
+            "lat": a.lat,
+            "lng": a.lng,
+            "is_default": bool(a.is_default),
+        }
+        for a in saved_rows
+    ]
+    addr_labels = ", ".join(f"**{a['label']}**" for a in saved_addresses[:5])
+    if len(saved_addresses) > 1:
+        addr_prompt_line = f"Delivery address: **'{effective_addr}'** (or switch to: {addr_labels})"
+    else:
+        addr_prompt_line = f"Delivery address: **'{effective_addr}'** (you can add more saved addresses in Profile → Addresses)"
+
     if conf.requires_high_value_confirm:
         msg = (
             f"Order preview ready (₹{conf.total}). Because this exceeds ₹{settings.high_value_threshold_inr}, "
-            f"please confirm explicitly twice (pass confirm_high_value=true) using confirmation_id '{conf_id}'. "
-            f"Also choose payment method: **Pay Online (Razorpay UPI)** or **Pay on Delivery (COD)**."
+            f"please confirm explicitly twice (pass confirm_high_value=true) using confirmation_id '{conf_id}'.\n"
+            f"• {addr_prompt_line}\n"
+            f"• Choose payment method: **Pay Online (Razorpay UPI)** or **Pay on Delivery (COD)**."
         )
     else:
         msg = (
             f"Order preview ready: **₹{conf.total}** from **{cart_data['restaurant_name']}** "
             f"{'(saved ₹' + str(discount) + ' with ' + str(applied_coupon) + ') ' if discount else ''}"
-            f"(ETA ~{conf.eta_minutes} min) to **'{effective_addr}'**.\n"
+            f"(ETA ~{conf.eta_minutes} min).\n"
             f"Before placing your order, please confirm:\n"
             f"1. Place this order? (**Yes / No**)\n"
-            f"2. Payment method: **Pay Online (Razorpay UPI)** or **Pay on Delivery (COD)**?"
+            f"2. {addr_prompt_line}\n"
+            f"3. Payment method: **Pay Online (Razorpay UPI)** or **Pay on Delivery (COD)**?"
         )
 
     return {
@@ -813,6 +842,7 @@ def preview_order_service(
         "eta_minutes": cart_data["eta_minutes"],
         "distance_km": cart_data["distance_km"],
         "delivery_address": effective_addr,
+        "saved_addresses": saved_addresses,
         "payment_method": method,
         "requires_high_value_confirm": conf.requires_high_value_confirm,
         "high_value_threshold": settings.high_value_threshold_inr,

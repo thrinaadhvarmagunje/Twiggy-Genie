@@ -24,8 +24,8 @@ import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { useOrderNotifications } from "../context/OrderNotificationContext";
 import { useWakeWord } from "../context/WakeWordContext";
-import { getAgentChatUrl, getAgentTranscribeUrl, getStoredToken } from "../lib/api";
-import type { Cart, Order, OrderPreview, ToolTrace } from "../lib/types";
+import { apiFetch, getAgentChatUrl, getAgentTranscribeUrl, getStoredToken } from "../lib/api";
+import type { Cart, Order, OrderPreview, ToolTrace, UserAddress } from "../lib/types";
 
 interface PriceComparisonOption {
   option_number: number;
@@ -105,6 +105,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [savedAddresses, setSavedAddresses] = useState<UserAddress[]>([]);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [voiceLang, setVoiceLang] = useState<"auto" | "en-IN" | "hi-IN" | "te-IN">(() => {
     try {
@@ -850,6 +851,16 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   }, []);
 
   useEffect(() => {
+    if (!user) {
+      setSavedAddresses([]);
+      return;
+    }
+    apiFetch<{ addresses: UserAddress[] }>("/api/addresses")
+      .then((res) => setSavedAddresses(res.addresses || []))
+      .catch(() => {});
+  }, [user]);
+
+  useEffect(() => {
     return () => {
       stopListening();
       stopSpeaking();
@@ -945,6 +956,16 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
                   watchOrdersNow();
                 }
                 if (data.detected_language) setDetectedLangBadge(data.detected_language);
+                if (data.preview?.saved_addresses && Array.isArray(data.preview.saved_addresses)) {
+                  setSavedAddresses(data.preview.saved_addresses as UserAddress[]);
+                }
+                const shouldOpenRzp = Boolean(data.open_razorpay_checkout);
+                const triggerRzpCheckout = shouldOpenRzp
+                  ? () => {
+                      showToast("Opening Razorpay Checkout...", "ok");
+                      setCheckoutOpen(true);
+                    }
+                  : undefined;
                 const fullReply = data.reply || "";
                 const cardsPayload: Partial<ChatMsg> = {
                   preview: data.preview || null,
@@ -954,8 +975,14 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
                   ignoredInjection: Boolean(data.ignored_injection),
                 };
                 if (fullReply && voiceEnabledRef.current) {
-                  // Hold action cards until text+voice finishes so cards never jump ahead of speech!
-                  speakAndSyncText(fullReply, assistantId, data.detected_language, cardsPayload);
+                  // Hold action cards & Razorpay popup until text+voice finishes so nothing jumps ahead!
+                  speakAndSyncText(
+                    fullReply,
+                    assistantId,
+                    data.detected_language,
+                    cardsPayload,
+                    triggerRzpCheckout,
+                  );
                 } else {
                   setMessages((prev) =>
                     prev.map((m) =>
@@ -968,6 +995,9 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
                         : m,
                     ),
                   );
+                  if (triggerRzpCheckout) {
+                    window.setTimeout(triggerRzpCheckout, 250);
+                  }
                 }
               }
             } catch {
@@ -1259,6 +1289,41 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
                       Total <strong>₹{msg.preview.total}</strong> • ETA ~{msg.preview.eta_minutes}m
                       • {msg.preview.delivery_address}
                     </div>
+                    {savedAddresses.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[10px] font-bold uppercase text-emerald-800">
+                          <span>Choose Delivery Address</span>
+                          <Link
+                            to="/account?tab=addresses"
+                            className="text-[#FC8019] hover:underline normal-case font-bold"
+                          >
+                            + Add Address
+                          </Link>
+                        </div>
+                        <div className="flex gap-1.5 flex-wrap">
+                          {savedAddresses.map((addr) => {
+                            const active =
+                              msg.preview?.delivery_address?.trim() === addr.address_text.trim();
+                            const icon =
+                              addr.label === "Home" ? "🏠" : addr.label === "Work" ? "💼" : "📍";
+                            return (
+                              <button
+                                key={addr.id}
+                                type="button"
+                                onClick={() => sendMessage(`deliver to ${addr.label} address`)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                                  active
+                                    ? "bg-[#282C3F] text-white border-[#282C3F]"
+                                    : "bg-white text-gray-700 border-emerald-200 hover:border-[#FC8019]"
+                                }`}
+                              >
+                                {icon} {addr.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     <div className="flex gap-2 flex-wrap">
                       <button
                         onClick={() => setCheckoutOpen(true)}

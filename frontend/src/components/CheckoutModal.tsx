@@ -16,7 +16,7 @@ import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { useOrderNotifications } from "../context/OrderNotificationContext";
 import { apiFetch } from "../lib/api";
-import type { CouponInfo, Order, OrderPreview } from "../lib/types";
+import type { CouponInfo, Order, OrderPreview, UserAddress } from "../lib/types";
 
 declare global {
   interface Window {
@@ -42,6 +42,7 @@ export const CheckoutModal: React.FC = () => {
   const [rzpMode, setRzpMode] = useState<"live" | "sandbox">("sandbox");
   const [error, setError] = useState<string | null>(null);
   const [coupons, setCoupons] = useState<CouponInfo[]>([]);
+  const [savedAddresses, setSavedAddresses] = useState<UserAddress[]>([]);
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
   const [couponBusy, setCouponBusy] = useState(false);
@@ -57,17 +58,24 @@ export const CheckoutModal: React.FC = () => {
 
     const loadPreviewAndRzp = async () => {
       try {
-        const [p, rzp, cRes] = await Promise.all([
+        const [p, rzp, cRes, aRes] = await Promise.all([
           apiFetch<OrderPreview>("/api/orders/preview", {
             method: "POST",
             body: JSON.stringify({ payment_method: paymentMethod }),
           }),
           apiFetch<{ mode: "live" | "sandbox" }>("/api/payments/razorpay/status"),
           apiFetch<{ coupons: CouponInfo[] }>("/api/coupons"),
+          apiFetch<{ addresses: UserAddress[] }>("/api/addresses").catch(() => ({
+            addresses: [] as UserAddress[],
+          })),
         ]);
         setPreview(p);
         setRzpMode(rzp.mode);
         setCoupons(cRes.coupons || []);
+        const addrs = aRes.addresses || [];
+        setSavedAddresses(addrs);
+        const def = addrs.find((a) => a.is_default);
+        if (def) setAddress(def.address_text);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unable to preview order");
       }
@@ -77,22 +85,23 @@ export const CheckoutModal: React.FC = () => {
 
   if (!checkoutOpen || !cart) return null;
 
-  const refreshPreview = async (codeOverride?: string | null) => {
+  const refreshPreview = async (codeOverride?: string | null, addressOverride?: string) => {
     setError(null);
     setCouponBusy(true);
     try {
       const codeToUse = codeOverride !== undefined ? codeOverride : appliedCoupon;
+      const addrToUse = addressOverride !== undefined ? addressOverride : address;
       const p = await apiFetch<OrderPreview>("/api/orders/preview", {
         method: "POST",
         body: JSON.stringify({
-          delivery_address: address,
+          delivery_address: addrToUse,
           payment_method: paymentMethod,
           coupon_code: codeToUse || undefined,
         }),
       });
       setPreview(p);
       setAppliedCoupon(p.coupon_code || null);
-      if (p.coupon_code) {
+      if (codeOverride && p.coupon_code) {
         showToast(`Coupon ${p.coupon_code} applied! Saved ₹${p.discount || 0}`, "ok");
       }
     } catch (err) {
@@ -236,15 +245,70 @@ export const CheckoutModal: React.FC = () => {
 
         <div className="p-6 space-y-5">
           {/* Delivery Address */}
-          <div>
-            <label className="text-xs font-bold uppercase text-gray-500 flex items-center gap-1.5 mb-2">
-              <MapPin className="w-3.5 h-3.5 text-[#FC8019]" /> Delivery Address
-            </label>
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold uppercase text-gray-500 flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-[#FC8019]" /> Delivery Address
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setCheckoutOpen(false);
+                  navigate("/account?tab=addresses");
+                }}
+                className="text-[11px] font-bold text-[#FC8019] hover:underline"
+              >
+                + Add / Manage
+              </button>
+            </div>
+
+            {savedAddresses.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {savedAddresses.map((addr) => {
+                  const selected = address.trim() === addr.address_text.trim();
+                  const icon =
+                    addr.label === "Home" ? "🏠" : addr.label === "Work" ? "💼" : "📍";
+                  return (
+                    <button
+                      type="button"
+                      key={addr.id}
+                      onClick={() => {
+                        setAddress(addr.address_text);
+                        refreshPreview(appliedCoupon, addr.address_text);
+                      }}
+                      className={`p-2.5 rounded-xl border-2 text-left transition ${
+                        selected
+                          ? "border-[#FC8019] bg-orange-50/70"
+                          : "border-gray-200 hover:border-gray-300 bg-white"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-extrabold text-[#02060C]">
+                          {icon} {addr.label}
+                        </span>
+                        {selected && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#FC8019] shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-[11px] text-gray-600 line-clamp-1 mt-0.5">
+                        {addr.address_text}
+                      </div>
+                      <div className="text-[10px] text-gray-400 mt-0.5">
+                        {addr.city}
+                        {addr.phone ? ` • ${addr.phone}` : ""}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="flex gap-2">
               <input
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
+                placeholder="Or enter a custom delivery address..."
                 className="flex-1 px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-medium focus:border-[#FC8019] focus:outline-none"
               />
               <button

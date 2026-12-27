@@ -29,6 +29,7 @@ interface AuthContextValue {
     default_budget: number;
   }) => Promise<void>;
   updateProfile: (data: Partial<UserProfile>) => Promise<void>;
+  refreshProfile: () => Promise<void>;
   logout: () => void;
   openAuthModal: () => void;
   closeAuthModal: () => void;
@@ -275,6 +276,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         register,
         updateProfile,
+        refreshProfile: loadProfile,
         logout,
         authModalOpen,
         openAuthModal: () => setAuthModalOpen(true),

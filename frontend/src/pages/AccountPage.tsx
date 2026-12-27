@@ -9,6 +9,7 @@ import {
   LocateFixed,
   LogOut,
   MapPin,
+  Plus,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -21,7 +22,7 @@ import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { apiFetch } from "../lib/api";
 import { ALL_ALLERGENS, ALL_CITIES } from "../lib/cuisineArt";
-import type { Order, UsualPreference } from "../lib/types";
+import type { Order, UserAddress, UsualPreference } from "../lib/types";
 
 type AccountTab = "orders" | "safety" | "favourites" | "payments" | "addresses" | "settings";
 
@@ -108,6 +109,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ defaultTab = "orders" 
     gpsLoading,
     enableLiveLocation,
     updateProfile,
+    refreshProfile,
     logout,
     openAuthModal,
   } = useAuth();
@@ -137,6 +139,18 @@ export const AccountPage: React.FC<AccountPageProps> = ({ defaultTab = "orders" 
   const [allergens, setAllergens] = useState<string[]>([]);
   const [budget, setBudget] = useState(500);
   const [saving, setSaving] = useState(false);
+
+  // Multiple Saved Addresses state
+  const [savedAddresses, setSavedAddresses] = useState<UserAddress[]>([]);
+  const [addrLoading, setAddrLoading] = useState(false);
+  const [showAddAddr, setShowAddAddr] = useState(false);
+  const [newAddrLabel, setNewAddrLabel] = useState<"Home" | "Work" | "Other">("Work");
+  const [newAddrName, setNewAddrName] = useState("");
+  const [newAddrPhone, setNewAddrPhone] = useState("");
+  const [newAddrCity, setNewAddrCity] = useState(city);
+  const [newAddrText, setNewAddrText] = useState("");
+  const [newAddrDefault, setNewAddrDefault] = useState(false);
+  const [addrBusy, setAddrBusy] = useState(false);
 
   // MCP PAT state
   const [mcpTokens, setMcpTokens] = useState<McpTokenItem[]>([]);
@@ -173,6 +187,80 @@ export const AccountPage: React.FC<AccountPageProps> = ({ defaultTab = "orders" 
       .then((res) => setUsuals(res.usuals || []))
       .catch(() => setUsuals([]));
   }, [user]);
+
+  const loadSavedAddresses = () => {
+    if (!user) return;
+    setAddrLoading(true);
+    apiFetch<{ addresses: UserAddress[] }>("/api/addresses")
+      .then((res) => setSavedAddresses(res.addresses || []))
+      .catch(() => setSavedAddresses([]))
+      .finally(() => setAddrLoading(false));
+  };
+
+  useEffect(() => {
+    if (user && activeTab === "addresses") {
+      loadSavedAddresses();
+      setNewAddrName((prev) => prev || user.name || "");
+      setNewAddrPhone((prev) => prev || user.phone || "");
+      setNewAddrCity(user.city || city);
+    }
+  }, [user, activeTab]);
+
+  const handleAddAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAddrText.trim() || newAddrText.trim().length < 5) {
+      showToast("Please enter a valid full delivery address (min 5 chars).", "warn");
+      return;
+    }
+    setAddrBusy(true);
+    try {
+      await apiFetch<UserAddress>("/api/addresses", {
+        method: "POST",
+        body: JSON.stringify({
+          label: newAddrLabel,
+          recipient_name: newAddrName.trim() || user?.name || "",
+          phone: newAddrPhone.trim(),
+          city: newAddrCity,
+          address_text: newAddrText.trim(),
+          lat: liveCoords?.lat,
+          lng: liveCoords?.lng,
+          is_default: newAddrDefault,
+        }),
+      });
+      setNewAddrText("");
+      setNewAddrDefault(false);
+      setShowAddAddr(false);
+      loadSavedAddresses();
+      await refreshProfile();
+      showToast(`Saved "${newAddrLabel}" address!`, "ok");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not add address", "error");
+    } finally {
+      setAddrBusy(false);
+    }
+  };
+
+  const handleSetDefaultAddress = async (id: string) => {
+    try {
+      await apiFetch(`/api/addresses/${encodeURIComponent(id)}/default`, { method: "POST" });
+      loadSavedAddresses();
+      await refreshProfile();
+      showToast("Default delivery address updated!", "ok");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not set default", "error");
+    }
+  };
+
+  const handleDeleteAddress = async (id: string) => {
+    try {
+      await apiFetch(`/api/addresses/${encodeURIComponent(id)}`, { method: "DELETE" });
+      loadSavedAddresses();
+      await refreshProfile();
+      showToast("Address removed.", "ok");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not delete address", "error");
+    }
+  };
 
   const loadTokens = () => {
     if (!user) return;
@@ -530,27 +618,37 @@ export const AccountPage: React.FC<AccountPageProps> = ({ defaultTab = "orders" 
                 </div>
               </div>
             ) : activeTab === "addresses" ? (
-              <form onSubmit={handleSaveProfile} className="max-w-xl space-y-5">
-                <div className="flex items-center justify-between gap-2">
+              <div className="max-w-2xl space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-extrabold text-xl text-[#282C3F]">Manage Addresses</h2>
                     <p className="text-xs text-[#686B78] mt-1">
-                      Used to match nearby restaurants and compute Haversine delivery ETA.
+                      Save multiple addresses (Home, Work, Hostel, etc.) and choose one before placing orders.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={gpsLoading}
-                    onClick={async () => {
-                      const err = await enableLiveLocation();
-                      if (err) showToast(err, "warn");
-                      else showToast("Live GPS updated!", "ok");
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-50 text-[#1BA672] border border-emerald-200 text-xs font-extrabold hover:bg-emerald-100 shrink-0"
-                  >
-                    <LocateFixed className={`w-3.5 h-3.5 ${gpsLoading ? "animate-spin" : ""}`} />
-                    {gpsLoading ? "Detecting..." : "Use Live GPS"}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={gpsLoading}
+                      onClick={async () => {
+                        const err = await enableLiveLocation();
+                        if (err) showToast(err, "warn");
+                        else showToast("Live GPS updated!", "ok");
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 text-[#1BA672] border border-emerald-200 text-xs font-extrabold hover:bg-emerald-100 shrink-0"
+                    >
+                      <LocateFixed className={`w-3.5 h-3.5 ${gpsLoading ? "animate-spin" : ""}`} />
+                      {gpsLoading ? "Detecting..." : "Use Live GPS"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddAddr((v) => !v)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FC8019] hover:bg-[#E06600] text-white text-xs font-extrabold shrink-0 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      {showAddAddr ? "Close Form" : "Add New Address"}
+                    </button>
+                  </div>
                 </div>
 
                 {liveCoords && (
@@ -559,18 +657,206 @@ export const AccountPage: React.FC<AccountPageProps> = ({ defaultTab = "orders" 
                   </div>
                 )}
 
-                {/* Save As Label Chips (Home / Work / Other) */}
-                <div>
-                  <label className="block text-xs font-bold text-[#535665] mb-1.5">
-                    Save Address As
-                  </label>
+                {/* Saved Addresses Cards */}
+                {addrLoading ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="h-32 rounded-xl bg-gray-100 animate-pulse" />
+                    <div className="h-32 rounded-xl bg-gray-100 animate-pulse" />
+                  </div>
+                ) : savedAddresses.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {savedAddresses.map((addr) => {
+                      const icon =
+                        addr.label === "Home" ? "🏠" : addr.label === "Work" ? "💼" : "📍";
+                      return (
+                        <div
+                          key={addr.id}
+                          className={`rounded-xl border-2 p-4 space-y-2 transition ${
+                            addr.is_default
+                              ? "border-[#1BA672] bg-emerald-50/40"
+                              : "border-gray-200 bg-white hover:border-gray-300"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-extrabold text-sm text-[#282C3F]">
+                              {icon} {addr.label}
+                            </span>
+                            {addr.is_default && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#1BA672] text-white text-[10px] font-extrabold uppercase">
+                                Default
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-[#535665] leading-relaxed">
+                            {addr.address_text}
+                          </div>
+                          <div className="text-[11px] font-semibold text-[#686B78]">
+                            {addr.city}
+                            {addr.recipient_name ? ` • ${addr.recipient_name}` : ""}
+                            {addr.phone ? ` • ${addr.phone}` : ""}
+                          </div>
+                          <div className="flex items-center gap-2 pt-1.5 border-t border-gray-100">
+                            {!addr.is_default && (
+                              <button
+                                type="button"
+                                onClick={() => handleSetDefaultAddress(addr.id)}
+                                className="px-3 py-1 rounded-md bg-[#282C3F] hover:bg-[#02060C] text-white text-[11px] font-extrabold transition"
+                              >
+                                Set Default
+                              </button>
+                            )}
+                            {savedAddresses.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAddress(addr.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-red-600 hover:bg-red-50 text-[11px] font-bold transition ml-auto"
+                              >
+                                <Trash2 className="w-3 h-3" /> Delete
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-center py-8 border border-dashed border-gray-200 rounded-xl text-xs text-[#686B78]">
+                    No saved addresses yet. Click <strong>Add New Address</strong> to save your Home or Work location!
+                  </div>
+                )}
+
+                {/* + Add New Address Form */}
+                {showAddAddr && (
+                  <form
+                    onSubmit={handleAddAddress}
+                    className="rounded-2xl border-2 border-orange-200 bg-orange-50/40 p-5 space-y-4"
+                  >
+                    <h3 className="font-extrabold text-sm text-[#282C3F]">
+                      Add a New Delivery Address
+                    </h3>
+                    <div>
+                      <label className="block text-xs font-bold text-[#535665] mb-1.5">
+                        Save As
+                      </label>
+                      <div className="flex gap-2">
+                        {(["Home", "Work", "Other"] as const).map((lbl) => (
+                          <button
+                            type="button"
+                            key={lbl}
+                            onClick={() => setNewAddrLabel(lbl)}
+                            className={`px-4 py-1.5 rounded-full text-xs font-extrabold border transition ${
+                              newAddrLabel === lbl
+                                ? "bg-[#282C3F] text-white border-[#282C3F]"
+                                : "bg-white text-[#535665] border-gray-300 hover:border-gray-500"
+                            }`}
+                          >
+                            {lbl === "Home" ? "🏠 Home" : lbl === "Work" ? "💼 Work" : "📍 Other"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-bold text-[#535665] mb-1">
+                          Recipient Name
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={newAddrName}
+                          onChange={(e) => setNewAddrName(e.target.value)}
+                          placeholder="Full name for delivery"
+                          className="w-full px-3.5 py-2 rounded-lg bg-white border border-gray-300 text-sm font-medium focus:border-[#FC8019] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-[#535665] mb-1">
+                          Mobile Number
+                        </label>
+                        <input
+                          type="tel"
+                          value={newAddrPhone}
+                          onChange={(e) => setNewAddrPhone(e.target.value)}
+                          placeholder="+91 98765 43210"
+                          className="w-full px-3.5 py-2 rounded-lg bg-white border border-gray-300 text-sm font-medium focus:border-[#FC8019] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-[#535665] mb-1">City</label>
+                      <select
+                        value={newAddrCity}
+                        onChange={(e) => setNewAddrCity(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-lg bg-white border border-gray-300 text-sm font-semibold"
+                      >
+                        {ALL_CITIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-[#535665] mb-1">
+                        Full Delivery Address
+                      </label>
+                      <textarea
+                        rows={2}
+                        required
+                        value={newAddrText}
+                        onChange={(e) => setNewAddrText(e.target.value)}
+                        placeholder="Flat / Door No, Street, Area, Landmark..."
+                        className="w-full px-3.5 py-2 rounded-lg bg-white border border-gray-300 text-sm focus:border-[#FC8019] focus:outline-none"
+                      />
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs font-bold text-[#535665] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newAddrDefault}
+                        onChange={(e) => setNewAddrDefault(e.target.checked)}
+                        className="rounded border-gray-300 accent-[#FC8019]"
+                      />
+                      Set as my default delivery address
+                    </label>
+
+                    <div className="flex gap-2">
+                      <button
+                        type="submit"
+                        disabled={addrBusy}
+                        className="px-6 py-2.5 rounded-lg bg-[#FC8019] hover:bg-[#E06600] text-white font-extrabold text-xs uppercase tracking-wide transition disabled:opacity-60"
+                      >
+                        {addrBusy ? "Saving..." : "Save New Address"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowAddAddr(false)}
+                        className="px-4 py-2.5 rounded-lg bg-white border border-gray-300 text-[#535665] font-bold text-xs"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Quick Edit Current Default Profile Address */}
+                <form
+                  onSubmit={handleSaveProfile}
+                  className="pt-4 border-t border-gray-200 space-y-4"
+                >
+                  <div className="text-xs font-extrabold uppercase tracking-wide text-[#686B78]">
+                    Update Default Contact &amp; Primary Address
+                  </div>
                   <div className="flex gap-2">
                     {(["Home", "Work", "Other"] as const).map((lbl) => (
                       <button
                         type="button"
                         key={lbl}
                         onClick={() => setAddressLabel(lbl)}
-                        className={`px-4 py-1.5 rounded-full text-xs font-extrabold border transition ${
+                        className={`px-3.5 py-1 rounded-full text-xs font-extrabold border transition ${
                           addressLabel === lbl
                             ? "bg-[#282C3F] text-white border-[#282C3F]"
                             : "bg-white text-[#535665] border-gray-300 hover:border-gray-500"
@@ -580,72 +866,52 @@ export const AccountPage: React.FC<AccountPageProps> = ({ defaultTab = "orders" 
                       </button>
                     ))}
                   </div>
-                </div>
-
-                {/* Recipient Name + Mobile Number */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-[#535665] mb-1.5">
-                      Recipient Name
-                    </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <input
                       type="text"
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Full name for delivery"
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-sm font-medium focus:border-[#FC8019] focus:outline-none"
+                      placeholder="Recipient Name"
+                      className="w-full px-3.5 py-2 rounded-lg border border-gray-300 text-sm font-medium focus:border-[#FC8019] focus:outline-none"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-[#535665] mb-1.5">
-                      Mobile Number
-                    </label>
                     <input
                       type="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+91 98765 43210"
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-sm font-medium focus:border-[#FC8019] focus:outline-none"
+                      placeholder="Mobile Number (+91 ...)"
+                      className="w-full px-3.5 py-2 rounded-lg border border-gray-300 text-sm font-medium focus:border-[#FC8019] focus:outline-none"
                     />
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#535665] mb-1.5">City</label>
-                  <select
-                    value={editCity}
-                    onChange={(e) => setEditCity(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-sm font-semibold"
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                    <select
+                      value={editCity}
+                      onChange={(e) => setEditCity(e.target.value)}
+                      className="px-3.5 py-2 rounded-lg border border-gray-300 text-sm font-semibold"
+                    >
+                      {ALL_CITIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="Primary delivery address"
+                      className="sm:col-span-2 px-3.5 py-2 rounded-lg border border-gray-300 text-sm focus:border-[#FC8019] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-5 py-2 rounded-lg bg-[#282C3F] hover:bg-[#02060C] text-white font-extrabold text-xs transition"
                   >
-                    {ALL_CITIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#535665] mb-1.5">
-                    Full Delivery Address
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-sm focus:border-[#FC8019] focus:outline-none"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-6 py-2.5 rounded-lg bg-[#FC8019] hover:bg-[#E06600] text-white font-extrabold text-sm transition"
-                >
-                  {saving ? "Saving..." : "Save Address"}
-                </button>
-              </form>
+                    {saving ? "Saving..." : "Update Primary Address"}
+                  </button>
+                </form>
+              </div>
             ) : (
               /* Settings tab: Revocable Permanent MCP Tokens + Session */
               <div className="max-w-xl space-y-6">

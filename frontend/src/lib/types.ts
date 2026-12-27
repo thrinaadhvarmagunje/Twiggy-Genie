@@ -14,6 +14,19 @@ export interface UserProfile {
   is_eval_user?: boolean;
 }
 
+export interface UserAddress {
+  id: string;
+  label: string;
+  recipient_name: string;
+  phone: string;
+  address_text: string;
+  city: string;
+  lat: number;
+  lng: number;
+  is_default: boolean;
+  created_at?: string;
+}
+
 export interface SafeDishSummary {
   id: string;
   name: string;
@@ -149,6 +162,7 @@ export interface OrderPreview {
   eta_minutes: number;
   distance_km: number;
   delivery_address: string;
+  saved_addresses?: UserAddress[];
   payment_method: string;
   requires_high_value_confirm: boolean;
   high_value_threshold: number;

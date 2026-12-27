@@ -59,3 +59,63 @@ def test_coupons_nutrition_reorder_and_reviews(client, eval_token):
     reord = client.post(f"/api/orders/{order_id}/reorder", headers=h)
     assert reord.status_code == 200
     assert reord.json()["cart"]["item_count"] == qty
+
+
+def test_multiple_addresses_and_razorpay_chat_gate(client, eval_token):
+    import asyncio
+    from app.agent_py import run_genie_turn
+    from app.database import SessionLocal
+    from app.models import User
+
+    tok, uid = eval_token(diet="veg", allergens=[], city="Bengaluru", budget=1500)
+    h = {"Authorization": f"Bearer {tok}"}
+
+    # 1. Default address auto-seeded on GET /api/addresses
+    res = client.get("/api/addresses", headers=h)
+    assert res.status_code == 200
+    initial_addrs = res.json()["addresses"]
+    assert len(initial_addrs) >= 1
+
+    # 2. Add a Work address
+    work = client.post(
+        "/api/addresses",
+        json={
+            "label": "Work",
+            "recipient_name": "Test User",
+            "phone": "+91 9876543210",
+            "city": "Bengaluru",
+            "address_text": "WeWork Galaxy, Residency Road, Bengaluru",
+            "is_default": False,
+        },
+        headers=h,
+    )
+    assert work.status_code == 201
+    work_id = work.json()["id"]
+
+    # 3. Set Work as default & verify profile synced
+    dres = client.post(f"/api/addresses/{work_id}/default", headers=h)
+    assert dres.status_code == 200
+    assert dres.json()["default"]["label"] == "Work"
+    assert dres.json()["profile"]["address_label"] == "Work"
+
+    # 4. Preview includes saved_addresses & mentions both labels
+    menu = client.get("/api/restaurants/R001/menu", headers=h).json()
+    dish = next(d for d in menu["dishes"] if d["safe_for_user"])
+    client.post("/api/cart/items", json={"dish_id": dish["id"], "quantity": 1}, headers=h)
+    prev = client.post("/api/orders/preview", json={"payment_method": "UPI"}, headers=h).json()
+    assert len(prev["saved_addresses"]) >= 2
+    assert "Work" in prev["confirmation_message"]
+
+    # 5. Voice/chat "yes, pay via razorpay" MUST open Razorpay popup (never place unpaid UPI order!)
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == uid).first()
+        turn = asyncio.run(run_genie_turn("yes, pay via razorpay", [], db, user))
+        assert turn.open_razorpay_checkout is True
+        assert turn.order is None
+    finally:
+        db.close()
+
+    # 6. Delete the Work address cleanly
+    del_res = client.delete(f"/api/addresses/{work_id}", headers=h)
+    assert del_res.status_code == 200
