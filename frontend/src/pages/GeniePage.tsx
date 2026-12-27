@@ -89,7 +89,7 @@ interface GeniePageProps {
 
 export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose }) => {
   const { user, openAuthModal, liveCoords, gpsLoading, enableLiveLocation } = useAuth();
-  const { cart, setCartDirect, setCheckoutOpen, showToast } = useCart();
+  const { cart, checkoutOpen, setCartDirect, setCheckoutOpen, showToast } = useCart();
   const { watchOrdersNow } = useOrderNotifications();
   const { setGenieMicBusy } = useWakeWord();
   const [searchParams] = useSearchParams();
@@ -107,6 +107,18 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [savedAddresses, setSavedAddresses] = useState<UserAddress[]>([]);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const checkoutOpenRef = useRef(false);
+  const silentTurnsRef = useRef(0);
+  useEffect(() => {
+    checkoutOpenRef.current = checkoutOpen;
+    if (checkoutOpen) {
+      // Immediately pause mic & voice while user is completing Razorpay Checkout payment!
+      manualStopRef.current = true;
+      stopListening();
+      stopSpeaking();
+      setVoiceStatus(null);
+    }
+  }, [checkoutOpen]);
   const [voiceLang, setVoiceLang] = useState<"auto" | "en-IN" | "hi-IN" | "te-IN">(() => {
     try {
       const saved = localStorage.getItem("twiggy_voice_lang");
@@ -399,14 +411,15 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       return;
     }
     stopSpeaking();
+    manualStopRef.current = true;
     stopListening();
     // Immediately tell WakeWordContext to release Android/iOS exclusive mic lock
     setGenieMicBusy(true);
-    manualStopRef.current = false;
 
     try {
       // Short 220ms settle lets mobile OS finish closing any prior SpeechRecognition session
       await new Promise((r) => window.setTimeout(r, 220));
+      manualStopRef.current = false;
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -435,8 +448,12 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       const chunks: Blob[] = [];
       mediaRecorderRef.current = recorder;
 
-      // Phone-friendly VAD: resume AudioContext on iOS/Android + low RMS threshold (0.010)
+      // Phone-friendly VAD: resume AudioContext on iOS/Android + noise-resistant RMS gate (0.016)
+      // Tracks loudFrames so pure silence/fan noise is NEVER uploaded to Gemini (prevents hallucinated orders!).
       let spokeAtLeastOnce = false;
+      let loudFrames = 0;
+      let peakRms = 0;
+      let vadEverRan = false;
       let lastLoudTs = Date.now();
       const startTs = Date.now();
       const AC =
@@ -456,13 +473,13 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       const checkSilence = () => {
         if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== "recording") return;
         const now = Date.now();
-        // Ignore first 350ms after mic opens so trailing speaker echo never triggers speech
-        if (now - startTs < 350) {
+        // Ignore first 400ms after mic opens so trailing speaker echo never triggers speech
+        if (now - startTs < 400) {
           vadRafRef.current = window.requestAnimationFrame(checkSilence);
           return;
         }
-        // Only run RMS silence gate when AudioContext is truly running (never kill valid iOS/Android clips!)
         if (audioCtx.state === "running") {
+          vadEverRan = true;
           analyser.getByteTimeDomainData(buf);
           let sum = 0;
           for (let i = 0; i < buf.length; i++) {
@@ -470,13 +487,19 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
             sum += v * v;
           }
           const rms = Math.sqrt(sum / buf.length);
-          if (rms > 0.01) {
-            spokeAtLeastOnce = true;
+          if (rms > peakRms) peakRms = rms;
+          if (rms > 0.016) {
+            loudFrames += 1;
+            if (loudFrames >= 3) {
+              spokeAtLeastOnce = true;
+            }
             lastLoudTs = now;
           }
         }
-        // Auto-stop after 2.2s quiet following speech, or 11s safety cap (great for mobile too!)
-        if ((spokeAtLeastOnce && now - lastLoudTs > 2200) || now - startTs > 11000) {
+        // Auto-stop after 2.0s quiet following speech, or 8s if completely silent, or 12s max
+        const silentTooLong = !spokeAtLeastOnce && now - startTs > 8000;
+        const finishedSpeaking = spokeAtLeastOnce && now - lastLoudTs > 2000;
+        if (finishedSpeaking || silentTooLong || now - startTs > 12000) {
           try {
             recorder.stop();
           } catch {
@@ -507,10 +530,23 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
         audioCtxRef.current = null;
         setListening(false);
 
+        // If user manually stopped or CheckoutModal opened, NEVER upload stale audio!
+        if (manualStopRef.current || checkoutOpenRef.current) {
+          return;
+        }
+
+        // STRICT silence gate: if VAD ran and heard no real speech (just room/fan silence), NEVER call Gemini!
+        // This completely stops hallucinated orders like "2 khaju fried rice" during silence!
+        if (vadEverRan && (!spokeAtLeastOnce || peakRms < 0.018)) {
+          silentTurnsRef.current += 1;
+          setVoiceStatus("No speech detected — tap mic when you're ready to speak.");
+          return;
+        }
+
         const actualMime = recorder.mimeType || mimeType || "audio/webm";
         const blob = new Blob(chunks, { type: actualMime });
-        // Always let Gemini judge any real recorded clip >1.2 KB (even if mobile VAD was muted/suspended!)
-        if (blob.size < 1200) {
+        if (blob.size < 2200) {
+          silentTurnsRef.current += 1;
           setVoiceStatus("Didn't hear anything — tap mic and speak close to phone!");
           return;
         }
@@ -542,15 +578,20 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
             detected_language?: string;
           };
           const transcript = (data.transcript || "").trim();
-          if (!transcript) {
-            setVoiceStatus("Didn't catch that — tap mic to try again.");
+          const lowTr = transcript.toLowerCase().replace(/[^a-z0-9_ ]/g, "").trim();
+          if (!transcript || !lowTr || lowTr === "no_speech" || lowTr === "no speech" || lowTr === "silence") {
+            silentTurnsRef.current += 1;
+            setVoiceStatus("Didn't catch clear speech — tap mic to try again.");
             return;
           }
+          silentTurnsRef.current = 0;
           if (data.detected_language) setDetectedLangBadge(data.detected_language);
           setInput(transcript);
           setVoiceStatus(`Heard (${data.detected_language || "auto"}): "${transcript}"`);
           window.setTimeout(() => {
-            sendMessageRef.current(transcript);
+            if (!checkoutOpenRef.current) {
+              sendMessageRef.current(transcript);
+            }
           }, 80);
         } catch {
           setVoiceStatus("Auto audio unavailable — switching to browser mic...");
@@ -691,11 +732,16 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       flushActiveReveal();
       setSpeaking(false);
       onRevealComplete?.();
-      // Only auto-reopen mic strictly AFTER speechSynthesis is completely finished & silent!
-      if (voiceEnabledRef.current) {
+      // Only auto-reopen mic strictly AFTER speechSynthesis finishes AND CheckoutModal is closed!
+      if (voiceEnabledRef.current && !checkoutOpenRef.current && silentTurnsRef.current < 2) {
         setVoiceStatus("Response complete — opening mic...");
         const waitUntilSilentAndListen = (attempt = 0) => {
-          if (!voiceEnabledRef.current || streamingRef.current || speechSessionRef.current !== mySession) {
+          if (
+            !voiceEnabledRef.current ||
+            streamingRef.current ||
+            checkoutOpenRef.current ||
+            speechSessionRef.current !== mySession
+          ) {
             return;
           }
           const synthBusy =
@@ -735,28 +781,49 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
 
       const utter = new SpeechSynthesisUtterance(chunkText);
       utter.lang = lang;
-      utter.rate = 1.02;
+      // Slightly brisker mobile-friendly rate reduces awkward pauses between words
+      utter.rate = lang.startsWith("te") || lang.startsWith("hi") ? 1.0 : 1.04;
       activeUtterRef.current = utter;
 
-      // Fast, natural per-chunk word cadence matched closely to spoken speed (no lagging behind voice!)
       const chunkWords = Math.max(1, chunkText.split(/\s+/).length);
       let wStep = 0;
       let boundaryHit = false;
-      const msPerWord = Math.max(85, Math.min(185, Math.round((chunkText.length * 44) / chunkWords)));
-      revealIntervalRef.current = window.setInterval(() => {
-        if (boundaryHit || speechSessionRef.current !== mySession) return;
-        wStep += 1;
-        const frac = Math.min(1, wStep / chunkWords);
-        revealToRatio(baseRatio + spanRatio * frac);
-        if (frac >= 1 && revealIntervalRef.current) {
-          window.clearInterval(revealIntervalRef.current);
-          revealIntervalRef.current = null;
-        }
-      }, msPerWord);
+      let timerStarted = false;
+      // Indic TTS voices (Telugu/Hindi) speak ~35% slower on Android/iOS than English
+      const msPerChar = lang.startsWith("te") || lang.startsWith("hi") ? 76 : 56;
+      const msPerWord = Math.max(
+        110,
+        Math.min(340, Math.round((chunkText.length * msPerChar) / chunkWords)),
+      );
+
+      // Start progressive word reveal strictly WHEN TTS audio actually starts speaking (fixes mobile startup lag!)
+      const beginRevealTimer = () => {
+        if (timerStarted || boundaryHit || speechSessionRef.current !== mySession) return;
+        timerStarted = true;
+        if (revealIntervalRef.current) window.clearInterval(revealIntervalRef.current);
+        revealIntervalRef.current = window.setInterval(() => {
+          if (boundaryHit || speechSessionRef.current !== mySession) return;
+          wStep += 1;
+          const frac = Math.min(0.98, wStep / chunkWords);
+          revealToRatio(baseRatio + spanRatio * frac);
+          if (wStep >= chunkWords && revealIntervalRef.current) {
+            window.clearInterval(revealIntervalRef.current);
+            revealIntervalRef.current = null;
+          }
+        }, msPerWord);
+      };
+
+      // Safety fallback only if a mobile browser never fires `onstart` within 900ms
+      const startFallbackId = window.setTimeout(beginRevealTimer, 900);
 
       utter.onboundary = (ev) => {
         if (typeof ev.charIndex === "number" && speechSessionRef.current === mySession) {
           boundaryHit = true;
+          window.clearTimeout(startFallbackId);
+          if (revealIntervalRef.current) {
+            window.clearInterval(revealIntervalRef.current);
+            revealIntervalRef.current = null;
+          }
           const frac = Math.min(1, (ev.charIndex + 6) / Math.max(1, chunkText.length));
           revealToRatio(baseRatio + spanRatio * frac);
         }
@@ -766,6 +833,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       const advance = () => {
         if (chunkDone || speechSessionRef.current !== mySession) return;
         chunkDone = true;
+        window.clearTimeout(startFallbackId);
         if (revealIntervalRef.current) {
           window.clearInterval(revealIntervalRef.current);
           revealIntervalRef.current = null;
@@ -776,8 +844,10 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       };
 
       utter.onstart = () => {
+        window.clearTimeout(startFallbackId);
         setSpeaking(true);
         setVoiceStatus("Speaking in sync... (tap mic to interrupt)");
+        beginRevealTimer();
       };
       utter.onend = advance;
       utter.onerror = advance;
@@ -804,10 +874,12 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
 
   const toggleVoiceInput = () => {
     if (listening) {
+      manualStopRef.current = true;
       stopListening();
       setVoiceStatus(null);
       return;
     }
+    silentTurnsRef.current = 0;
     // Tapping mic naturally activates interactive voice replies too!
     if (!voiceEnabled) {
       setVoiceEnabled(true);

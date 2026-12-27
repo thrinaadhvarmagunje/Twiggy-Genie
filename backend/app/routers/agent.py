@@ -64,11 +64,15 @@ async def transcribe_voice_auto(
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
     prompt = (
-        "Transcribe this Indian food-ordering voice clip accurately in the EXACT language or code-mixed style spoken "
+        "You are a strict speech-to-text transcriber. Listen carefully to the audio clip.\n"
+        "RULES:\n"
+        "1. If the audio is silent, faint background noise, fan/AC hum, breathing, clicks, or has NO clear human speech, "
+        "return EXACTLY: NO_SPEECH\n"
+        "2. NEVER guess, invent, or hallucinate words or food orders when speech is absent or unclear.\n"
+        "3. Only if clear human speech is actually heard, transcribe it accurately in the EXACT language or code-mixed style spoken "
         "(English, Telugu in Telugu script, Hindi in Devanagari script, Tenglish, Hinglish, or mixed). "
-        "Keep numbers and prices as digits (e.g., 2, 300, 350). "
-        "Return ONLY the spoken transcript text with no quotes, labels, or explanations. "
-        "If the audio is silence or unintelligible noise, return an empty string."
+        "Keep numbers and prices as digits (e.g., 2, 300, 350).\n"
+        "4. Return ONLY the transcript text (or NO_SPEECH) with no quotes, labels, or explanations."
     )
     body = {
         "contents": [
@@ -94,6 +98,18 @@ async def transcribe_voice_auto(
             candidates = data.get("candidates") or []
             parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
             transcript = " ".join(p.get("text", "") for p in parts).strip().strip('"').strip("'")
+            low_t = transcript.lower().strip(" .!?,[]()")
+            if (
+                not low_t
+                or low_t in {
+                    "no_speech", "no speech", "silence", "silent", "none", "empty",
+                    "inaudible", "unintelligible", "blank", "music", "noise", "background noise",
+                }
+                or "no_speech" in low_t
+                or "no clear speech" in low_t
+                or "no speech detected" in low_t
+            ):
+                transcript = ""
     except HTTPException:
         raise
     except Exception as exc:
