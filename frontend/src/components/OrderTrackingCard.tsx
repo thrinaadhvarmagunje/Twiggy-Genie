@@ -142,15 +142,20 @@ export const OrderTrackingCard: React.FC<Props> = ({ initialOrder, compact, onUp
   const currentIdx = STAGES.findIndex((s) => s.key === order.status);
   const canCancel = order.status === "PLACED" || order.status === "ACCEPTED";
   const isActive = order.status !== "DELIVERED" && order.status !== "CANCELLED";
-  const showMap =
-    !compact &&
-    (order.status === "ACCEPTED" ||
-      order.status === "PREPARING" ||
-      order.status === "OUT_FOR_DELIVERY") &&
+  const hasRestCoords =
     order.restaurant_lat != null &&
     order.restaurant_lng != null &&
-    order.user_lat != null &&
-    order.user_lng != null;
+    Number.isFinite(Number(order.restaurant_lat)) &&
+    Number.isFinite(Number(order.restaurant_lng));
+  const showMap = !compact && isActive && hasRestCoords;
+  const mapUserLat =
+    order.user_lat != null && Number.isFinite(Number(order.user_lat))
+      ? Number(order.user_lat)
+      : Number(order.restaurant_lat ?? 17.385) + 0.014;
+  const mapUserLng =
+    order.user_lng != null && Number.isFinite(Number(order.user_lng))
+      ? Number(order.user_lng)
+      : Number(order.restaurant_lng ?? 78.486) + 0.016;
 
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-card overflow-hidden">
@@ -233,15 +238,15 @@ export const OrderTrackingCard: React.FC<Props> = ({ initialOrder, compact, onUp
           </div>
         )}
 
-        {/* Feature #1: Free-Tier Live Rider Map (Leaflet + OpenStreetMap) */}
+        {/* Feature #1: Free-Tier Live Rider Map (Leaflet + CartoDB Voyager / OSM) */}
         {showMap && (
           <LiveRiderMap
             restaurantName={order.restaurant_name}
-            restaurantLat={order.restaurant_lat!}
-            restaurantLng={order.restaurant_lng!}
-            userLat={order.user_lat!}
-            userLng={order.user_lng!}
-            status={order.status as "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY"}
+            restaurantLat={Number(order.restaurant_lat)}
+            restaurantLng={Number(order.restaurant_lng)}
+            userLat={mapUserLat}
+            userLng={mapUserLng}
+            status={order.status as "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY"}
             riderName={order.rider_name}
           />
         )}
