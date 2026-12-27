@@ -399,25 +399,42 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
     }
     stopSpeaking();
     stopListening();
+    // Immediately tell WakeWordContext to release Android/iOS exclusive mic lock
+    setGenieMicBusy(true);
     manualStopRef.current = false;
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Short 220ms settle lets mobile OS finish closing any prior SpeechRecognition session
+      await new Promise((r) => window.setTimeout(r, 220));
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       mediaStreamRef.current = stream;
 
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-        ? "audio/webm;codecs=opus"
-        : MediaRecorder.isTypeSupported("audio/webm")
-          ? "audio/webm"
-          : MediaRecorder.isTypeSupported("audio/mp4")
-            ? "audio/mp4"
-            : "";
+      const mimeType =
+        typeof MediaRecorder.isTypeSupported === "function" &&
+        MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? "audio/webm;codecs=opus"
+          : typeof MediaRecorder.isTypeSupported === "function" &&
+              MediaRecorder.isTypeSupported("audio/webm")
+            ? "audio/webm"
+            : typeof MediaRecorder.isTypeSupported === "function" &&
+                MediaRecorder.isTypeSupported("audio/mp4")
+              ? "audio/mp4"
+              : typeof MediaRecorder.isTypeSupported === "function" &&
+                  MediaRecorder.isTypeSupported("audio/ogg;codecs=opus")
+                ? "audio/ogg;codecs=opus"
+                : "";
 
       const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       const chunks: Blob[] = [];
       mediaRecorderRef.current = recorder;
 
-      // Volume-based VAD so natural pauses between words NEVER cut off!
+      // Phone-friendly VAD: resume AudioContext on iOS/Android + low RMS threshold (0.010)
       let spokeAtLeastOnce = false;
       let lastLoudTs = Date.now();
       const startTs = Date.now();
@@ -426,6 +443,9 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const audioCtx = new AC();
       audioCtxRef.current = audioCtx;
+      if (audioCtx.state === "suspended") {
+        await audioCtx.resume().catch(() => {});
+      }
       const source = audioCtx.createMediaStreamSource(stream);
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 512;
@@ -440,19 +460,22 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
           vadRafRef.current = window.requestAnimationFrame(checkSilence);
           return;
         }
-        analyser.getByteTimeDomainData(buf);
-        let sum = 0;
-        for (let i = 0; i < buf.length; i++) {
-          const v = (buf[i] - 128) / 128;
-          sum += v * v;
+        // Only run RMS silence gate when AudioContext is truly running (never kill valid iOS/Android clips!)
+        if (audioCtx.state === "running") {
+          analyser.getByteTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) {
+            const v = (buf[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / buf.length);
+          if (rms > 0.01) {
+            spokeAtLeastOnce = true;
+            lastLoudTs = now;
+          }
         }
-        const rms = Math.sqrt(sum / buf.length);
-        if (rms > 0.028) {
-          spokeAtLeastOnce = true;
-          lastLoudTs = now;
-        }
-        // Auto-stop after 2.2s quiet following speech, or 14s max clip
-        if ((spokeAtLeastOnce && now - lastLoudTs > 2200) || now - startTs > 14000) {
+        // Auto-stop after 2.2s quiet following speech, or 11s safety cap (great for mobile too!)
+        if ((spokeAtLeastOnce && now - lastLoudTs > 2200) || now - startTs > 11000) {
           try {
             recorder.stop();
           } catch {
@@ -483,13 +506,13 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
         audioCtxRef.current = null;
         setListening(false);
 
-        if (manualStopRef.current && chunks.length === 0) return;
-        if (chunks.length === 0 || !spokeAtLeastOnce) {
-          setVoiceStatus("Didn't hear anything — tap mic and speak in EN / తెలుగు / हिंदी!");
+        const actualMime = recorder.mimeType || mimeType || "audio/webm";
+        const blob = new Blob(chunks, { type: actualMime });
+        // Always let Gemini judge any real recorded clip >1.2 KB (even if mobile VAD was muted/suspended!)
+        if (blob.size < 1200) {
+          setVoiceStatus("Didn't hear anything — tap mic and speak close to phone!");
           return;
         }
-
-        const blob = new Blob(chunks, { type: mimeType || "audio/webm" });
         setVoiceStatus("Transcribing (Auto: EN / తెలుగు / हिंदी / Mix)...");
         try {
           const b64 = await new Promise<string>((resolve, reject) => {
@@ -507,7 +530,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
             },
             body: JSON.stringify({
               audio_base64: b64,
-              mime_type: (mimeType || "audio/webm").split(";")[0],
+              mime_type: actualMime.split(";")[0],
             }),
           });
           if (!resp.ok) {

@@ -131,8 +131,17 @@ export const WakeWordProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [location.pathname, navigate, stopRecognizer],
   );
 
+  const isOnGeniePageRef = useRef(location.pathname === "/genie");
+  useEffect(() => {
+    isOnGeniePageRef.current = location.pathname === "/genie";
+    // On mobile phones, Android Chrome only allows ONE mic owner — always release wake mic while on /genie!
+    if (isOnGeniePageRef.current) {
+      stopRecognizer();
+    }
+  }, [location.pathname, stopRecognizer]);
+
   const startRecognizer = useCallback(() => {
-    if (!wakeSupported || !enabledRef.current || busyRef.current) return;
+    if (!wakeSupported || !enabledRef.current || busyRef.current || isOnGeniePageRef.current) return;
     const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!SR) return;
     if (recRef.current) return;
