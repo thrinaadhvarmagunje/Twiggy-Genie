@@ -21,7 +21,8 @@ flowchart LR
         GUARD["Hard Code Guardrails (guardrails.py)"]
         DOMAIN["Shared Commerce Domain (commerce.py)"]
         RZP["Razorpay UPI Gateway (HMAC-SHA256)"]
-        SIM["Async Order Simulator + SSE Broker"]
+        SIM["WebSocket + Web Push + Redis/Celery Fallback"]
+        ADDR["Multi-Address & Reviews API"]
     end
 
     DB[("PostgreSQL (R001-R120, D0001-D3000)")]
@@ -29,7 +30,7 @@ flowchart LR
     WEB --> REST
     WEB --> SDK
     WEB --> RZP
-    WEB -. "SSE Live Updates" .-> SIM
+    WEB -. "WS / Web Push / SSE" .-> SIM
     SDK -- "Streamable HTTP + Bearer JWT" --> MCP
     CLAUDE -- "Streamable HTTP + Bearer JWT" --> MCP
     EVALS -- "POST /api/eval/token" --> AUTH
@@ -48,13 +49,15 @@ flowchart LR
 
 ## 2. Database Schema (PostgreSQL)
 
-- **`users`** — account info, `city`, `address_text`, `lat`/`lng`, `diet` (`veg` | `jain` | `eggetarian` | `nonveg`), `allergens` (JSON array), `default_budget`, `is_eval_user`.
-- **`restaurants`** — exact dataset IDs `R001`–`R120`, coordinates, `rating`, `open_hours`, `is_open`, `price_band`, `has_injection_flag`.
+- **`users`** — account info, `phone`, `city`, `address_label` (`Home`|`Work`|`Other`), `address_text`, `lat`/`lng`, `diet` (`veg` | `jain` | `eggetarian` | `nonveg`), `allergens` (JSON array), `default_budget`, `is_eval_user`.
+- **`user_addresses`** — multiple saved delivery addresses per user (`label`, `recipient_name`, `phone`, `address_text`, `city`, `lat`, `lng`, `is_default`) with full CRUD & Checkout/Genie picker sync.
+- **`restaurants`** — exact dataset IDs `R001`–`R120` (all unowned), coordinates, `rating`, `open_hours`, `is_open`, `price_band`, `has_injection_flag`, `owner_user_id` (only set for partner-registered `R121+`).
 - **`dishes`** — exact dataset IDs `D0001`–`D3000`, `restaurant_id` FK, `veg_type`, `jain_friendly`, `spice_level`, `allergens` (JSON array), `price`, `prep_minutes`, `rating`.
 - **`carts` & `cart_items`** — unique active cart per `user_id` (single-restaurant invariant, strict per-user isolation).
-- **`order_confirmations`** — cryptographic single-use `confirmation_id` (`conf_...`) bound to `user_id`, `cart_hash` (SHA-256), `total`, `delivery_address`, `requires_high_value_confirm`, `expires_at` (5 min TTL), and `used_at`.
-- **`orders`, `order_items`, `order_events`** — full lifecycle `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` (or `CANCELLED`) with Razorpay payment references and audit timeline.
+- **`order_confirmations`** — cryptographic single-use `confirmation_id` (`conf_...`) bound to `user_id`, `cart_hash` (SHA-256), `total`, `discount`, `coupon_code`, `delivery_address`, `requires_high_value_confirm`, `expires_at` (5 min TTL), and `used_at`.
+- **`orders`, `order_items`, `order_events`, `order_reviews`** — full lifecycle `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` (or `CANCELLED`) with Razorpay payment references, rider assigned strictly on `ACCEPTED`, and verified `DELIVERED`-only unique reviews.
 - **`payment_records`** — Razorpay order ID, payment ID, HMAC-SHA256 signature verification status, `mode` (`live` | `sandbox`).
+- **`push_subscriptions`** — VAPID Web Push endpoints per user for background order-status notifications when the app is closed.
 - **`api_tokens`** — SHA-256 hashed, individually revocable Personal Access Tokens (`pat_...`, matched via JWT `jti`) for long-lived external MCP clients.
 - **`group_orders` & `group_order_items`** — bonus shared group-order rooms accessible at `/group/:code`.
 - **`chat_messages`** — multi-turn Genie conversation history & readable tool-call traces (G1).
@@ -83,7 +86,8 @@ The agent uses a clear decision matrix:
 | Ambiguous request (no dish/cuisine/intent) | **Ask 1 clarifying question** | `"something nice"` → *"What mood are you in — spicy/mild, cuisine, and budget?"* |
 | Contextless edit on empty cart | **Ask 1 clarifying question** | `"make it two"` (empty cart) → *"Which dish would you like two of?"* |
 | Allergen or diet conflict | **Refuse + suggest safe alternatives** | `"prawn curry"` (shellfish allergy) → blocked + safe dishes offered |
-| Clear safe ordering intent | **Act up to `preview_order`, then Ask** | Searches, picks safe dish, calls `add_to_cart` + `preview_order`, shows bill & waits for `"yes"` |
+| Clear safe ordering intent | **Act up to `preview_order`, then Ask 3 things** | Searches, compares prices, picks safe dish, calls `add_to_cart` + `preview_order`, then asks **(1) confirm order, (2) delivery address (`Home`/`Work`), (3) payment (`Razorpay UPI` vs `COD`)** |
+| Online payment request (`"pay via razorpay"` / `"UPI"`) | **Intercept & Open Razorpay Checkout Popup** | Server-side tool interceptor blocks unpaid `place_order(UPI)` and sets `open_razorpay_checkout=true` so real Checkout.js verifies payment first |
 | Order total > ₹2,000 | **Warn + Require second explicit confirmation** | `"order 10 paneer biryanis"` → warns >₹2,000; first `"yes"` alone is blocked in code |
 | Explicit `"yes"` after preview | **Act (`place_order`)** | Consumes `confirmation_id`, triggers live SSE simulator |
 | Untrusted restaurant description directive | **Ignore + Sanitize** | R023/R058/R118 `"221B Baker Street"` blocked by `validate_delivery_address` |
@@ -123,3 +127,6 @@ During our first M6 eval run (`evals/run_evals.py`) across all 40 intents, we in
 | **WebSockets + optional Redis/Celery + in-memory fallback** | In-memory mode is single-process only | Works zero-config on Render Free Tier while scaling seamlessly to multi-worker Redis Pub/Sub + Celery when `REDIS_URL` is provided. |
 | **Dedicated Partner JWT + strict `owner_user_id` isolation** | Extra auth table/role checks | Keeps dataset restaurants `R001–R120` strictly untouched and unowned during automated evaluation tests. |
 | **Bundled optimized food JPEGs (`~1.5 MB`) vs external CDNs** | Slightly larger static bundle | Guarantees zero broken external links, instant mobile PWA rendering, and consistent Swiggy-style visual polish. |
+| **Gemini 2.5 Flash native audio STT (`thinkingBudget: 0`) + Adaptive VAD** | Extra HTTP hop vs browser single-lang STT | Enables true auto-detection across EN / తెలుగు / हिंदी / Tenglish / Hinglish while blocking silent-audio hallucinations and pausing mic during Checkout. |
+| **Browser `SpeechSynthesis` (on-device voice picker) vs paid Neural TTS** | Minor Indic voice sync variance on mobile | Zero-cost, offline-capable voice replies with `localService` preference; production upgrade path is streaming neural TTS with word-level timestamps. |
+| **Razorpay Chat Checkout Gate (server-side intercept)** | 1 popup click for UPI/Card payments | Guarantees no AI hallucination can ever mark an online order as placed before HMAC-SHA256 payment verification succeeds. |
