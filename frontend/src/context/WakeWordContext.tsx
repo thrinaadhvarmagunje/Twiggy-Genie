@@ -26,10 +26,11 @@ interface WakeWordContextValue {
 
 const WakeWordContext = createContext<WakeWordContextValue | null>(null);
 const WAKE_STORAGE_KEY = "twiggy_hey_twiggy_enabled";
+const LANG_STORAGE_KEY = "twiggy_voice_lang";
 
-// Flexible fuzzy wake-phrase match (handles speech-to-text spelling quirks & Telugu)
+// Flexible fuzzy wake-phrase match (English, Tenglish, Hinglish, Telugu & Hindi scripts!)
 const WAKE_REGEX =
-  /\b(?:hey|hi|ok|okay|hello|heyy)\s+(?:twiggy|twigi|tviggy|twigy|twigee|twigie|twiggie)\b|హే\s*ట్విగ్గీ/i;
+  /\b(?:hey|hi|ok|okay|hello|heyy|ey)\s+(?:twiggy|twigi|tviggy|twigy|twigee|twigie|twiggie|swiggy)\b|హే\s*ట్విగ్గీ|హాయ్\s*ట్విగ్గీ|ఓకే\s*ట్విగ్గీ|ట్విగ్గీ|हे\s*ट्विगी|हाय\s*ट्विगी|ओके\s*ट्विगी|ट्विगी/i;
 
 function playWakeChime() {
   try {
@@ -137,8 +138,9 @@ export const WakeWordProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (recRef.current) return;
 
     try {
+      const savedLang = localStorage.getItem(LANG_STORAGE_KEY) || "auto";
       const rec = new SR();
-      rec.lang = "en-IN";
+      rec.lang = savedLang === "auto" ? "en-IN" : savedLang;
       rec.continuous = true;
       rec.interimResults = true;
 
@@ -199,9 +201,17 @@ export const WakeWordProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         startRecognizer();
       }
     };
+    const onLangChange = () => {
+      stopRecognizer();
+      if (enabledRef.current && !busyRef.current) {
+        restartTimerRef.current = window.setTimeout(() => startRecognizer(), 200);
+      }
+    };
     window.addEventListener("pointerdown", onFirstGesture, { once: true, passive: true });
+    window.addEventListener("twiggy:lang-changed", onLangChange);
     return () => {
       window.removeEventListener("pointerdown", onFirstGesture);
+      window.removeEventListener("twiggy:lang-changed", onLangChange);
       stopRecognizer();
     };
   }, [wakeSupported, wakeEnabled, startRecognizer, stopRecognizer]);

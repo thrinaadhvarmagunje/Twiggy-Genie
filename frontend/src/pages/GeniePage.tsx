@@ -106,7 +106,39 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   const [streaming, setStreaming] = useState(false);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [voiceEnabled, setVoiceEnabled] = useState(false);
-  const [voiceLang, setVoiceLang] = useState<"auto" | "en-IN" | "hi-IN" | "te-IN">("auto");
+  const [voiceLang, setVoiceLang] = useState<"auto" | "en-IN" | "hi-IN" | "te-IN">(() => {
+    try {
+      const saved = localStorage.getItem("twiggy_voice_lang");
+      if (saved === "en-IN" || saved === "hi-IN" || saved === "te-IN" || saved === "auto") {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return "auto";
+  });
+
+  const handleVoiceLangChange = (next: "auto" | "en-IN" | "hi-IN" | "te-IN") => {
+    setVoiceLang(next);
+    try {
+      localStorage.setItem("twiggy_voice_lang", next);
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent("twiggy:lang-changed", { detail: { lang: next } }));
+    // If mic is currently listening, restart immediately in the newly selected language!
+    if (listening) {
+      stopListening();
+      window.setTimeout(() => startListeningRef.current(), 220);
+    }
+    const labels: Record<string, string> = {
+      auto: "Mix (EN / Hinglish / Tenglish)",
+      "en-IN": "English (India)",
+      "hi-IN": "हिंदी (Hindi)",
+      "te-IN": "తెలుగు (Telugu)",
+    };
+    showToast(`Voice language set to ${labels[next]}`, "ok");
+  };
   const [detectedLangBadge, setDetectedLangBadge] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -659,14 +691,14 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
           )}
           <select
             value={voiceLang}
-            onChange={(e) => setVoiceLang(e.target.value as "auto" | "en-IN" | "hi-IN" | "te-IN")}
+            onChange={(e) => handleVoiceLangChange(e.target.value as "auto" | "en-IN" | "hi-IN" | "te-IN")}
             className="px-2 py-1.5 rounded-xl text-[11px] font-bold border border-gray-200 bg-white text-gray-600"
-            title="Voice recognition language (Auto detects mixed English/Hindi/Telugu)"
+            title="Switch speech recognition language (choose Telugu/Hindi for native script!)"
           >
-            <option value="auto">Auto</option>
+            <option value="auto">Mix</option>
             <option value="en-IN">EN</option>
-            <option value="hi-IN">HI</option>
-            <option value="te-IN">TE</option>
+            <option value="hi-IN">हिंदी</option>
+            <option value="te-IN">తెలుగు</option>
           </select>
           {!embedded && detectedLangBadge && (
             <span className="px-2 py-1 rounded-full bg-orange-50 text-[#FC8019] text-[10px] font-extrabold uppercase border border-orange-200">

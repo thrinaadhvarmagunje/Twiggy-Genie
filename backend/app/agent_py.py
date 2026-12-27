@@ -207,12 +207,19 @@ def _call_tool(
 
 
 def _extract_budget(text: str) -> Optional[int]:
-    m = re.search(r"(?:under|below|within|less than|<=|max|upto|up to|budget|andar|ke andar)\s*[₹rs.\s]*(\d{2,5})", text, re.I)
+    m = re.search(
+        r"(?:under|below|within|less than|<=|max|upto|up to|budget|andar|ke andar|lopala|లోపల|అందర్|के अंदर|कम|तक)\s*[₹rs.\s]*(\d{2,5})",
+        text,
+        re.I,
+    )
     if m:
         return int(m.group(1))
     m2 = re.search(r"[₹]\s*(\d{2,5})", text)
     if m2:
         return int(m2.group(1))
+    m3 = re.search(r"(\d{2,5})\s*(?:లోపల|రూపాయల|రూపాయలు|rupees?|rs|inr|रुपये|रुपए|के अंदर|ke andar|andar|lopala|mein|lo)", text, re.I)
+    if m3:
+        return int(m3.group(1))
     return None
 
 
@@ -225,24 +232,27 @@ def _extract_eta(text: str) -> Optional[int]:
 
 def _extract_quantity(text: str) -> int:
     word_map = {
-        "one": 1, "single": 1, "ek": 1, "oka": 1,
-        "two": 2, "double": 2, "for two": 2, "do": 2, "rendu": 2,
-        "three": 3, "teen": 3, "moodu": 3,
-        "four": 4, "char": 4, "nalugu": 4,
-        "five": 5, "paanch": 5,
-        "ten": 10, "das": 10,
+        "one": 1, "single": 1, "ek": 1, "oka": 1, "ఒక": 1, "ఒకటి": 1, "एक": 1,
+        "two": 2, "double": 2, "for two": 2, "do": 2, "rendu": 2, "రెండు": 2, "दो": 2,
+        "three": 3, "teen": 3, "moodu": 3, "మూడు": 3, "तीन": 3,
+        "four": 4, "char": 4, "nalugu": 4, "నాలుగు": 4, "चार": 4,
+        "five": 5, "paanch": 5, "aidu": 5, "ఐదు": 5, "पांच": 5, "पाँच": 5,
+        "ten": 10, "das": 10, "padi": 10, "పది": 10, "दस": 10,
     }
-    m = re.search(r"\b(\d{1,2})\s*(?:x|plates?|bowls?|biryanis?|orders?|items?|pieces?|paneer|chicken|dosa|idli|naan|curry)?", text, re.I)
+    m = re.search(r"\b(\d{1,2})\b\s*(?:x|plates?|bowls?|biryanis?|orders?|items?|pieces?|paneer|chicken|dosa|idli|naan|curry)?", text, re.I)
     if m and int(m.group(1)) <= 50:
         # Avoid mistaking budget/minutes numbers for quantity
         start, end = m.span(1)
         before = text[max(0, start - 14):start].lower()
-        after = text[end:min(len(text), end + 12)].lower()
-        if not re.search(r"(under|below|within|₹|rs|budget|min|spice|hour)", before + after):
+        after = text[end:min(len(text), end + 16)].lower()
+        if not re.search(r"(under|below|within|₹|rs|budget|min|spice|hour|లోపల|అందర్|के अंदर|रुपये|रुपए|rupee)", before + after):
             return max(1, int(m.group(1)))
     low = text.lower()
     for word, val in sorted(word_map.items(), key=lambda x: -len(x[0])):
-        if re.search(rf"\b{re.escape(word)}\b", low):
+        if any(ord(c) > 127 for c in word):
+            if word in text:
+                return val
+        elif re.search(rf"\b{re.escape(word)}\b", low):
             return val
     return 1
 
@@ -250,23 +260,74 @@ def _extract_quantity(text: str) -> int:
 def _detect_cuisine(text: str) -> Optional[str]:
     low = text.lower()
     mapping = {
-        "South Indian": ["south indian", "dosa", "idli", "vada", "upma", "uttapam", "sambar", "tiffin"],
-        "North Indian": ["north indian", "paneer", "naan", "dal", "roti", "butter chicken", "tikka", "punjabi"],
-        "Biryani": ["biryani", "pulao", "hyderabadi", "bhojanam"],
-        "Chinese": ["chinese", "noodles", "fried rice", "manchurian", "momos", "hakka", "schezwan"],
-        "Desserts": ["dessert", "sweet", "ice cream", "cake", "gulab jamun", "halwa", "brownie", "payasam"],
-        "Street Food": ["street food", "chaat", "pani puri", "samosa", "pav bhaji", "vada pav", "bhel"],
-        "Seafood": ["seafood", "prawn", "fish", "crab", "shrimp", "lobster"],
-        "Healthy": ["healthy", "salad", "bowl", "light", "fit", "protein", "khichdi"],
+        "South Indian": [
+            "south indian", "dosa", "idli", "vada", "upma", "uttapam", "sambar", "tiffin", "tiffins",
+            "దోస", "దోశ", "ఇడ్లీ", "వడ", "ఉప్మా", "టిఫిన్", "సాంబార్",
+            "डोसा", "इडली", "वड़ा", "उपमा", "सांभर", "उत्तपम",
+        ],
+        "North Indian": [
+            "north indian", "paneer", "naan", "dal", "roti", "butter chicken", "tikka", "punjabi",
+            "పనీర్", "నాన్", "రోటీ", "దాల్", "బటర్ చికెన్", "పంజాబీ",
+            "पनीर", "नान", "रोटी", "दाल", "बटर चिकन", "टिक्का", "पंजाबी",
+        ],
+        "Biryani": [
+            "biryani", "biriyani", "pulao", "hyderabadi", "bhojanam", "dum biryani",
+            "బిర్యానీ", "బిర్యాని", "పులావ్", "హైదరాబాదీ", "భోజనం",
+            "बिरयानी", "बिरियानी", "पुलाव", "हैदराबादी",
+        ],
+        "Chinese": [
+            "chinese", "noodles", "fried rice", "manchurian", "momos", "hakka", "schezwan",
+            "చైనీస్", "నూడుల్స్", "ఫ్రైడ్ రైస్", "మంచూరియా", "మోమోస్",
+            "चाइनीज", "नूडल्स", "फ्राइड राइस", "मंचूरियन", "मोमोज", "हक्का",
+        ],
+        "Desserts": [
+            "dessert", "sweet", "ice cream", "cake", "gulab jamun", "halwa", "brownie", "payasam", "mithai",
+            "స్వీట్", "కేక్", "ఐస్ క్రీమ్", "గులాబ్ జామూన్", "హల్వా", "పాయసం",
+            "मिठाई", "केक", "आइसक्रीम", "गुलाब जामुन", "हलवा", "ब्राउनी",
+        ],
+        "Street Food": [
+            "street food", "chaat", "pani puri", "samosa", "pav bhaji", "vada pav", "bhel",
+            "చాట్", "పానీపూరి", "సమోసా", "పావ్ భాజీ", "వడా పావ్",
+            "चाट", "पानी पूरी", "समोसा", "पाव भाजी", "वड़ा पाव", "भेल",
+        ],
+        "Seafood": [
+            "seafood", "prawn", "fish", "crab", "shrimp", "lobster", "royyalu", "chepala",
+            "రొయ్యలు", "చేపలు", "సీఫుడ్", "मछली", "झींगा", "सीफूड",
+        ],
+        "Healthy": [
+            "healthy", "salad", "bowl", "light", "fit", "protein", "khichdi",
+            "సలాడ్", "హెల్దీ", "కిచిడీ", "सलाद", "हेल्दी", "खिचड़ी", "हल्का",
+        ],
     }
     for cuisine, keys in mapping.items():
-        if any(k in low for k in keys):
+        if any(k in low or k in text for k in keys):
             return cuisine
     return None
 
 
 def _detect_dish_keyword(text: str) -> Optional[str]:
     low = text.lower()
+    # Map Telugu/Hindi Unicode dish words directly to canonical English dish keywords in DB
+    multilingual_map = [
+        ("బిర్యానీ", "biryani"), ("బిర్యాని", "biryani"), ("పులావ్", "pulao"),
+        ("పనీర్", "paneer"), ("చికెన్", "chicken"), ("మటన్", "mutton"),
+        ("దోస", "dosa"), ("దోశ", "dosa"), ("ఇడ్లీ", "idli"),
+        ("ఫ్రైడ్ రైస్", "fried rice"), ("నూడుల్స్", "noodles"), ("మంచూరియా", "manchurian"),
+        ("రొయ్యలు", "prawn"), ("చేపల", "fish"), ("సమోసా", "samosa"),
+        ("గులాబ్ జామూన్", "gulab jamun"), ("కేక్", "cake"), ("సలాడ్", "salad"),
+        ("పాలక్", "paneer"), ("దాల్", "dal"), ("నాన్", "naan"),
+        ("बिरयानी", "biryani"), ("बिरियानी", "biryani"), ("पुलाव", "pulao"),
+        ("पनीर", "paneer"), ("चिकन", "chicken"), ("मटन", "mutton"),
+        ("डोसा", "dosa"), ("इडली", "idli"), ("फ्राइड राइस", "fried rice"),
+        ("नूडल्स", "noodles"), ("मंचूरियन", "manchurian"), ("झींगा", "prawn"),
+        ("मछली", "fish"), ("समोसा", "samosa"), ("गुलाब जामुन", "gulab jamun"),
+        ("केक", "cake"), ("सलाद", "salad"), ("दाल", "dal"), ("नान", "naan"),
+        ("royyalu", "prawn"), ("biriyani", "biryani"), ("dosai", "dosa"),
+    ]
+    for token, canonical in multilingual_map:
+        if token in text or token in low:
+            return canonical
+
     keywords = [
         "egg fried rice", "prawn curry", "chicken biryani", "paneer biryani",
         "masala dosa", "idli sambar", "medu vada", "butter chicken", "paneer",
@@ -412,13 +473,20 @@ def _run_deterministic_agent(
                 latency_ms=int((time.perf_counter() - t0) * 1000),
             )
 
-    # 3. Confirmation reply ("yes", "confirm", "haan", "pay on delivery", "cod", "upi", "online")
-    wants_cod = bool(re.search(r"\b(cod|cash on delivery|pay on delivery|cash)\b", low))
-    wants_upi = bool(re.search(r"\b(upi|razorpay|online|gpay|phonepe|paytm)\b", low))
+    # 3. Confirmation reply ("yes", "confirm", "haan", "అవును", "हाँ", "pay on delivery", "cod", "upi", "online")
+    wants_cod = bool(
+        re.search(r"\b(cod|cash on delivery|pay on delivery|cash)\b", low)
+        or any(k in user_text for k in ("క్యాష్", "డెలివరీ", "कैश", "डिलीवरी"))
+    )
+    wants_upi = bool(
+        re.search(r"\b(upi|razorpay|online|gpay|phonepe|paytm)\b", low)
+        or any(k in user_text for k in ("యూపీఐ", "ఆన్‌లైన్", "यूपीआई", "ऑनलाइन"))
+    )
     selected_payment = "COD" if wants_cod else "UPI"
 
     is_affirmative = bool(
-        re.search(r"^(yes|yep|yeah|confirm|confirmed|go ahead|place order|place it|ok|okay|sure|haan|ha|sari|cheyi|proceed|cod|upi)\b", low)
+        re.search(r"^(yes|yep|yeah|confirm|confirmed|go ahead|place order|place it|ok|okay|sure|haan|ha|sari|avunu|cheyi|cheyyi|pettandi|proceed|cod|upi)\b", low)
+        or any(k in user_text for k in ("అవును", "సరే", "ఆర్డర్ చెయ్యి", "ఆర్డర్ పెట్టు", "हाँ", "हां", "ठीक है", "ऑर्डर करो"))
         or "confirm high value" in low
         or "yes confirm" in low
         or "yes place" in low
@@ -592,10 +660,21 @@ def _run_deterministic_agent(
     cuisine = _detect_cuisine(user_text)
     dish_kw = _detect_dish_keyword(user_text)
     mentioned_rest = _find_restaurant_mention(db, user_text, user.city)
-    wants_spicy = any(w in low for w in ("spicy", "teekha", "hot", "mirchi", "kaaram"))
-    wants_mild = any(w in low for w in ("mild", "light", "less spicy", "not spicy", "kam mirchi"))
-    wants_jain = "jain" in low or user.diet == "jain"
-    wants_veg = wants_jain or user.diet == "veg" or bool(re.search(r"\b(veg|vegetarian|shuddh)\b", low))
+    wants_spicy = any(
+        w in low or w in user_text
+        for w in ("spicy", "teekha", "hot", "mirchi", "kaaram", "karam", "కారం", "స్పైసీ", "तीखा", "चटपटा", "मसालेदार")
+    )
+    wants_mild = any(
+        w in low or w in user_text
+        for w in ("mild", "light", "less spicy", "not spicy", "kam mirchi", "తక్కువ కారం", "హల్కా", "कम तीखा", "हल्का")
+    )
+    wants_jain = "jain" in low or "జైన్" in user_text or "जैन" in user_text or user.diet == "jain"
+    wants_veg = (
+        wants_jain
+        or user.diet == "veg"
+        or bool(re.search(r"\b(veg|vegetarian|shuddh)\b", low))
+        or any(w in user_text for w in ("వెజ్", "శాకాహారి", "वेज", "शाकाहारी", "शुद्ध"))
+    )
     user_allergens = set(normalize_allergens(user.allergens or []))
     text_allergens = set(_detect_requested_allergens(user_text))
 
