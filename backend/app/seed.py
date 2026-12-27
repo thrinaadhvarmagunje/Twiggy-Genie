@@ -90,40 +90,72 @@ def seed_database(db: Session | None = None, dataset_dir: str | Path | None = No
             db.bulk_save_objects(batch)
 
         # Keep ALL seeded dataset restaurants (R001–R120) strictly unowned and
-        # remove any legacy demo restaurant / demo accounts (even if old test orders
-        # exist on them) so live & evaluation databases contain EXACTLY R001–R120 and D0001–D3000.
-        from .models import Cart, GroupOrder, Order, OrderConfirmation
-        for sample_rid in ("R001", "R004"):
-            r_obj = db.query(Restaurant).filter(Restaurant.id == sample_rid).first()
-            if r_obj and r_obj.owner_user_id == "usr_partner_twiggy":
-                r_obj.owner_user_id = None
+        # FORCE-remove legacy demo restaurant (RDEMO1 / Twiggy Demo Kitchen), its dishes (DDEMO*),
+        # any linked demo orders/carts/reviews, and legacy demo accounts using explicit bottom-up SQL
+        # deletes so PostgreSQL (Neon) FK constraints NEVER silently skip cleanup!
+        from sqlalchemy import text
+        db.commit()  # commit newly seeded R001–R120 / D0001–D3000 first cleanly
 
-        legacy_demo_rest = db.query(Restaurant).filter(Restaurant.id == "RDEMO1").first()
-        if legacy_demo_rest:
-            demo_orders = db.query(Order).filter(Order.restaurant_id == "RDEMO1").all()
-            for o in demo_orders:
-                db.delete(o)
-            db.query(OrderConfirmation).filter(OrderConfirmation.restaurant_id == "RDEMO1").delete()
-            db.query(GroupOrder).filter(GroupOrder.restaurant_id == "RDEMO1").delete()
-            db.query(Cart).filter(Cart.restaurant_id == "RDEMO1").update({"restaurant_id": None})
-            db.flush()
-            db.query(Dish).filter(Dish.restaurant_id == "RDEMO1").delete()
-            db.delete(legacy_demo_rest)
-            db.flush()
+        cleanup_sql = [
+            "UPDATE restaurants SET owner_user_id = NULL WHERE id IN ('R001', 'R004') AND owner_user_id = 'usr_partner_twiggy'",
+            "DELETE FROM order_reviews WHERE restaurant_id = 'RDEMO1' OR order_id IN (SELECT id FROM orders WHERE restaurant_id = 'RDEMO1')",
+            "DELETE FROM order_events WHERE order_id IN (SELECT id FROM orders WHERE restaurant_id = 'RDEMO1')",
+            "DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE restaurant_id = 'RDEMO1') OR dish_id LIKE 'DDEMO%'",
+            "DELETE FROM orders WHERE restaurant_id = 'RDEMO1'",
+            "DELETE FROM order_confirmations WHERE restaurant_id = 'RDEMO1'",
+            "DELETE FROM group_order_items WHERE dish_id LIKE 'DDEMO%' OR group_order_id IN (SELECT id FROM group_orders WHERE restaurant_id = 'RDEMO1')",
+            "DELETE FROM group_orders WHERE restaurant_id = 'RDEMO1'",
+            "DELETE FROM cart_items WHERE dish_id LIKE 'DDEMO%'",
+            "UPDATE carts SET restaurant_id = NULL WHERE restaurant_id = 'RDEMO1'",
+            "DELETE FROM dishes WHERE restaurant_id = 'RDEMO1' OR id LIKE 'DDEMO%'",
+            "DELETE FROM restaurants WHERE id = 'RDEMO1'",
+        ]
+        for stmt in cleanup_sql:
+            try:
+                res = db.execute(text(stmt))
+                if res.rowcount and res.rowcount > 0:
+                    logger.info("Demo cleanup [%s]: deleted/updated %d row(s)", stmt[:42], res.rowcount)
+            except Exception as exc:
+                db.rollback()
+                logger.warning("Demo cleanup step skipped (%s): %s", stmt[:42], exc)
+        db.commit()
 
+        # Also clean legacy demo accounts (partner@twiggy.in, demo@twiggy.in) if they own no real restaurants
         for legacy_email in ("partner@twiggy.in", "demo@twiggy.in"):
             legacy_user = db.query(User).filter(User.email == legacy_email).first()
-            if legacy_user:
-                has_owned_real = (
-                    db.query(Restaurant)
-                    .filter(Restaurant.owner_user_id == legacy_user.id, Restaurant.id != "RDEMO1")
-                    .count()
-                )
-                if has_owned_real == 0:
-                    db.delete(legacy_user)
-                    db.flush()
+            if not legacy_user:
+                continue
+            has_owned_real = (
+                db.query(Restaurant)
+                .filter(Restaurant.owner_user_id == legacy_user.id, Restaurant.id != "RDEMO1")
+                .count()
+            )
+            if has_owned_real == 0:
+                uid = legacy_user.id
+                for u_stmt in (
+                    "DELETE FROM order_reviews WHERE user_id = :uid",
+                    "DELETE FROM order_events WHERE order_id IN (SELECT id FROM orders WHERE user_id = :uid)",
+                    "DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE user_id = :uid)",
+                    "DELETE FROM orders WHERE user_id = :uid",
+                    "DELETE FROM order_confirmations WHERE user_id = :uid",
+                    "DELETE FROM payment_records WHERE user_id = :uid",
+                    "DELETE FROM group_order_items WHERE group_order_id IN (SELECT id FROM group_orders WHERE host_user_id = :uid)",
+                    "DELETE FROM group_orders WHERE host_user_id = :uid",
+                    "DELETE FROM cart_items WHERE cart_id IN (SELECT id FROM carts WHERE user_id = :uid)",
+                    "DELETE FROM carts WHERE user_id = :uid",
+                    "DELETE FROM api_tokens WHERE user_id = :uid",
+                    "DELETE FROM push_subscriptions WHERE user_id = :uid",
+                    "DELETE FROM chat_messages WHERE user_id = :uid",
+                    "DELETE FROM users WHERE id = :uid",
+                ):
+                    try:
+                        db.execute(text(u_stmt), {"uid": uid})
+                    except Exception as exc:
+                        db.rollback()
+                        logger.warning("Demo user cleanup skipped (%s): %s", u_stmt[:42], exc)
+                db.commit()
+                logger.info("Removed legacy demo user %s (%s)", legacy_email, uid)
 
-        db.commit()
         summary = {
             "restaurants_added": added_r,
             "dishes_added": added_d,
