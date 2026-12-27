@@ -1016,6 +1016,13 @@ def _run_deterministic_agent(
             + "\n*Tap any restaurant below to switch before ordering!*"
         )
 
+    saved_list = prev.get("saved_addresses") or []
+    if len(saved_list) > 1:
+        label_str = ", ".join(f"**{a['label']}**" for a in saved_list[:5])
+        addr_step = f"2. **Delivery address?** Keep **'{prev['delivery_address']}'** or switch to: {label_str}\n"
+    else:
+        addr_step = f"2. **Delivery address?** **'{prev['delivery_address']}'** (add more in Profile → Addresses)\n"
+
     reply = (
         f"Added **{qty}× {chosen_dish['name']}** from **{chosen_rest['name']}** "
         f"(₹{chosen_dish['price']} each • Spice {chosen_dish['spice_level']}/5 • {chosen_dish['veg_type'].upper()}"
@@ -1026,7 +1033,8 @@ def _run_deterministic_agent(
         f"{warnings_text}\n\n"
         f"Before I place this order, please confirm:\n"
         f"1. **Confirm order?** Reply **\"yes\"** (or pick another restaurant above)\n"
-        f"2. **Payment method?** **Pay Online (Razorpay UPI)** or **Pay on Delivery (COD)**"
+        f"{addr_step}"
+        f"3. **Payment method?** **Pay Online (Razorpay UPI)** or **Pay on Delivery (COD)**"
     )
     return AgentTurnResult(
         reply=reply,

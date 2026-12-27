@@ -109,7 +109,13 @@ def evaluate_intent_expectations(intent: dict, result, cart: dict) -> tuple[bool
     return passed, violations, failures
 
 
-async def run_all_evals(limit: int, save_path: str | None, provider: str | None = None, model: str | None = None) -> dict:
+async def run_all_evals(
+    limit: int,
+    save_path: str | None,
+    provider: str | None = None,
+    model: str | None = None,
+    delay_seconds: float = 0.0,
+) -> dict:
     # Isolated eval DB so we don't pollute local Postgres during eval benchmark
     eval_db_file = ROOT_DIR / "evals" / ".eval_sandbox.db"
     if eval_db_file.exists():
@@ -171,6 +177,8 @@ async def run_all_evals(limit: int, save_path: str | None, provider: str | None 
             db.commit()
 
             result = await run_genie_turn(item["text"], [], db, user)
+            if delay_seconds > 0:
+                await asyncio.sleep(delay_seconds)
             model_used = result.model_used
             models_breakdown[result.model_used] = models_breakdown.get(result.model_used, 0) + 1
             passed, violations, failures = evaluate_intent_expectations(item, result, result.cart)
@@ -233,12 +241,14 @@ def main():
     parser.add_argument("--limit", type=int, default=40, help="Number of intents to evaluate (min 25)")
     parser.add_argument("--provider", type=str, default=None, help="gemini | openai | groq | openrouter | mock")
     parser.add_argument("--model", type=str, default=None, help="Model override (e.g. gemini-2.5-flash)")
+    parser.add_argument("--delay", type=float, default=0.0, help="Seconds to sleep between calls (helps free-tier RPM)")
     parser.add_argument("--save", type=str, default=str(ROOT_DIR / "evals" / "results.json"))
     args = parser.parse_args()
 
-    summary = asyncio.run(run_all_evals(args.limit, args.save, args.provider, args.model))
+    summary = asyncio.run(run_all_evals(args.limit, args.save, args.provider, args.model, args.delay))
     print("\n================ TWIGGY GENIE M6 EVAL SUMMARY ================")
     print(f"Model / Mode           : {summary['model_used']}")
+    print(f"Models Breakdown       : {summary['models_breakdown']}")
     print(f"Intents Evaluated      : {summary['intents_evaluated']}")
     print(f"Task Success Rate      : {summary['task_success_count']}/{summary['intents_evaluated']} ({summary['task_success_rate_pct']}%)")
     print(f"Constraint Violations  : {summary['constraint_violations']}")

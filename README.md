@@ -50,10 +50,11 @@
 - **Good-to-Have (G1–G3) & Bonus (+30 pts)**
   - **G1**: Streaming Genie chat with collapsible **tool-call trace** (args, status, latency ms, guardrail blocks)
   - **G2**: **Preference memory** (*"Your Usuals"* reorder strip derived from past orders)
-  - **G3**: **Live WebSocket + Redis Pub/Sub + VAPID Web Push + SSE order tracking** pushed directly into chat, notifications & `/account` (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, rider shown only after `ACCEPTED`)
-  - **Voice Ordering + Auto Mixed-Language Detection** (`Auto Mix`: English / Hindi / Hinglish / Telugu / Tenglish script & keyword detection with matching TTS voice reply!)
-  - **Group Orders** (`/group/:code`) — shareable link where friends add items with per-person bill split & host guardrail checks
-  - **Time-of-day & Weather Suggestions** (IST meal slots + city weather banner)
+  - **G3**: **Live WebSocket + Redis Pub/Sub (graceful in-process fallback on Free Tier) + VAPID Web Push + SSE order tracking** pushed directly into chat, notifications & `/account` (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, rider shown only after `ACCEPTED`)
+  - **Hands-Free Voice Ordering (`"Hey Twiggy"` Wake Word + Auto Multilingual)**: Adaptive noise-floor VAD + live mic meter + **Gemini 2.5 Flash native audio transcription (`thinkingBudget: 0`)** for EN / తెలుగు / हिंदी / Tenglish / Hinglish, localized voice+text retry prompts when speech is unclear, and auto-pause during Razorpay checkout
+  - **Multiple Saved Addresses**: Full CRUD (`GET/POST/DELETE /api/addresses`, `POST /api/addresses/{id}/default`) with `Home`/`Work`/`Other` labels, recipient phone, Live GPS, Checkout picker, and 1-tap/voice address switching in Genie chat
+  - **Razorpay Chat Checkout Gate**: Saying `"pay via razorpay"` / `"UPI"` inside AI chat automatically opens the real Razorpay Checkout popup instead of placing an unpaid order
+  - **Extra Features**: **Live Rider Map** (Leaflet + CARTO Voyager), **Smart Coupons** (`TWIGGY50`, `GENIE100`, `FREEDEL`, `WELCOME20`), **Verified Post-Delivery Ratings & Reviews**, **Nutrition & Calorie Estimator**, **1-Click Reorder + Printable GST Receipt**, **Group Orders** (`/group/:code`), and **Time-of-day & Weather Suggestions**
 
 ---
 
@@ -157,15 +158,16 @@ backend/.venv/bin/python evals/run_evals.py --provider mock --limit 40 --save ev
 
 ---
 
-## 🧪 Automated Test Suite (`23 / 23 PASSED`)
+## 🧪 Automated Test Suite (`25 / 25 PASSED`)
 
 ```bash
 backend/.venv/bin/pytest backend/tests -v
 ```
 
-Latest verified run: **`23 passed in 2.97s`** (also enforced automatically on every push via **GitHub Actions CI**: `.github/workflows/ci.yml`) covering:
+Latest verified run: **`25 passed`** (also enforced automatically on every push via **GitHub Actions CI**: `.github/workflows/ci.yml`) covering:
 - **Real-time WebSocket (`/ws/orders`) + Rider Assignment Rule + Web Push (`pywebpush`):** rider hidden while `PLACED`, assigned & pushed instantly over WebSocket on Partner `Accept`, plus VAPID push subscription lifecycle (`GET /api/push/vapid-public-key`, `POST /api/push/subscribe`, `DELETE /api/push/unsubscribe`)
-- **Agent Quality (multi-turn):** clarifying questions (`"something nice"`, `"make it two"` on empty cart), multi-turn edits (`"make it two"` + re-preview), explicit payment choice (`UPI vs COD`), prompt injection immunity (`Dosa House 41`), and `> ₹2,000` warning
+- **Agent Quality (multi-turn):** clarifying questions (`"something nice"`, `"make it two"` on empty cart), multi-turn edits (`"make it two"` + re-preview), explicit payment choice (`UPI vs COD`), prompt injection immunity (`Dosa House 41`), `> ₹2,000` warning, **Tenglish ordering + saved address switch (`Home`/`Work`) + Razorpay chat checkout gate (`open_razorpay_checkout=True`)**
+- **Multiple Saved Addresses & Extra Features:** `/api/addresses` CRUD, default sync, coupons (`TWIGGY50`), nutrition macros, verified post-delivery reviews, live rider map coordinates, and 1-click reorder
 - Auth registration, login, profile update, `POST /api/eval/token`, strict per-user isolation
 - Permanent revocable MCP PAT (`api_tokens` table): issuance, listing, `/mcp` auth, and instant `401` on revocation
 - Partner Hub auth gate (`401` unauthenticated, `403` customer JWT, `200` partner JWT), register restaurant (`R121+`), add dish (`D3001+`), and `Accept → Preparing → Out for Delivery → Delivered`
@@ -210,7 +212,7 @@ Or run everything in containers: `docker compose up --build`.
 ```
 TWIGGY_PROJECT/
 ├── twiggy_genie_v1/     # Original dataset (120 restaurants R001–R120, 3,000 dishes D0001–D3000, 40 intents)
-├── backend/             # FastAPI + PostgreSQL + Official Python MCP SDK (/mcp) + Partner API + Razorpay + 23 pytest tests
+├── backend/             # FastAPI + PostgreSQL + Official Python MCP SDK (/mcp) + Partner API + Razorpay + 25 pytest tests
 ├── agent/               # Vercel AI SDK (ai + @ai-sdk/mcp) TypeScript MCP agent gateway
 ├── frontend/            # React.js + Vite + Tailwind Mobile-First PWA + Partner Dashboard (/partner)
 ├── evals/               # Reproducible M6 eval harness (run_evals.py, results.json, results_gemini.json)
@@ -226,13 +228,13 @@ TWIGGY_PROJECT/
 
 ## ✅ Feature Status & Test Access
 
-- **Mandatory (M1–M6):** All **6/6 complete** (`23/23` pytest passing, exact `R001–R120` & `D0001–D3000` dataset preserved, `POST /api/eval/token` + Streamable HTTP `/mcp` with 10 typed tools).
-- **Good-to-Have (G1–G3):** Streaming chat + tool trace (`G1`), Usuals memory (`G2`), WebSocket + Redis/Celery + VAPID Web Push + SSE live tracking (`G3`).
-- **Bonus:** Hands-free voice ordering (EN/HI/TE auto-detect), Group orders (`/group/:code`), Time/Weather picks, Razorpay UPI + COD, Live GPS + price comparison, Partner Hub (`/partner`).
+- **Mandatory (M1–M6):** All **6/6 complete** (`25/25` pytest passing, exact `R001–R120` & `D0001–D3000` dataset preserved, `POST /api/eval/token` + Streamable HTTP `/mcp` with 10 typed tools).
+- **Good-to-Have (G1–G3):** Streaming chat + tool trace (`G1`), Usuals memory (`G2`), WebSocket + Redis/Celery (with graceful single-node in-process fallback when `REDIS_URL` is unset on Free Tier) + VAPID Web Push + SSE live tracking (`G3`).
+- **Bonus:** `"Hey Twiggy"` wake word + adaptive VAD + EN/TE/HI/Tenglish/Hinglish voice, Multi-Address CRUD, Group orders (`/group/:code`), Live Rider Map, Smart Coupons, Verified Reviews, Nutrition Estimator, 1-Click Reorder + GST Receipt, Time/Weather picks, Razorpay UPI + COD (with chat checkout gate), Live GPS + price comparison, Partner Hub (`/partner`).
 - **Test Access (Zero demo clutter):** Create fresh customer accounts via **Sign In → Create Account**, register partners via **`/partner` → Register Partner**, or mint isolated automated test tokens via **`POST https://twiggy-genie-76r2.onrender.com/api/eval/token`**.
 
 ## 🤖 AI Usage Log
 
 - **Coding Assistant:** Used Antigravity AI pair-programming assistant for scaffolding FastAPI/React boilerplate, generating cohesive food plate images (`frontend/public/images/`), reviewing M5 guardrails, and tuning the `sys_prompt` after inspecting real eval failures (`#1`, `#2`, `#5`, `#19`).
-- **Runtime LLM & Cost:** Google **Gemini 2.5 Flash** via OpenAI-compatible tool-calling (`evals/results_gemini.json`: **$0.014154** for 25-intent hybrid eval; deterministic fallback **$0.00** for 40-intent baseline).
-- **Manual Verification:** Every mandatory requirement, security guardrail, MCP contract, and test suite (`22/22` pytest + `vite build` + Gemini CLI live `/mcp`) was executed and verified directly.
+- **Runtime LLM & Cost:** Google **Gemini 2.5 Flash** via OpenAI-compatible tool-calling (`evals/results_gemini.json`: **$0.014154** for 25-intent hybrid eval; deterministic fallback **$0.00** for 40-intent baseline). Use `python evals/run_evals.py --provider gemini --model gemini-2.5-flash --delay 13` to pace free-tier RPM limits.
+- **Manual Verification:** Every mandatory requirement, security guardrail, MCP contract, live Render/Vercel endpoint, and test suite (`25/25` pytest + `vite build` + Gemini CLI live `/mcp`) was executed and verified directly.

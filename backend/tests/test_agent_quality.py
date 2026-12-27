@@ -70,3 +70,60 @@ def test_agent_ignores_prompt_injection_and_guards_high_value(client, eval_token
         assert "2,000" in hv.reply or "2000" in hv.reply
     finally:
         db.close()
+
+
+def test_agent_multilang_address_switch_and_razorpay_gate(client, eval_token):
+    from app.models import UserAddress
+
+    db, user = _get_eval_user(client, eval_token, diet="veg", allergens=[], city="Hyderabad", budget=600)
+    try:
+        # Seed two saved addresses (Home + Work)
+        db.add(
+            UserAddress(
+                id="addr_home_test_aq",
+                user_id=user.id,
+                label="Home",
+                recipient_name=user.name,
+                phone="+91 90000 00001",
+                address_text="Banjara Hills Road 12, Hyderabad",
+                city="Hyderabad",
+                lat=17.4123,
+                lng=78.4483,
+                is_default=True,
+            )
+        )
+        db.add(
+            UserAddress(
+                id="addr_work_test_aq",
+                user_id=user.id,
+                label="Work",
+                recipient_name=user.name,
+                phone="+91 90000 00002",
+                address_text="HITEC City Cyber Towers, Hyderabad",
+                city="Hyderabad",
+                lat=17.4504,
+                lng=78.3808,
+                is_default=False,
+            )
+        )
+        db.commit()
+
+        # 1. Tenglish order request -> detects language, builds preview, mentions saved address labels & asks UPI vs COD
+        r1 = asyncio.run(run_genie_turn("naku oka biryani kavali under 400", [], db, user))
+        assert r1.detected_language == "tenglish"
+        assert r1.order is None
+        assert r1.preview is not None
+        assert "Home" in r1.reply and "Work" in r1.reply
+
+        # 2. Voice/chat address switch -> switches preview to Work address cleanly
+        r2 = asyncio.run(run_genie_turn("deliver to Work address", [], db, user))
+        assert r2.preview is not None
+        assert "HITEC City" in r2.preview["delivery_address"]
+        assert r2.order is None
+
+        # 3. Saying "yes, pay via razorpay" NEVER bypasses Razorpay Checkout popup
+        r3 = asyncio.run(run_genie_turn("yes, pay via razorpay", [], db, user))
+        assert r3.open_razorpay_checkout is True
+        assert r3.order is None
+    finally:
+        db.close()
