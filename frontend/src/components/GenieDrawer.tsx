@@ -11,7 +11,14 @@ import { GeniePage } from "../pages/GeniePage";
 export const GenieDrawer: React.FC = () => {
   const [open, setOpen] = useState(false);
   const location = useLocation();
-  const { wakeSupported, wakeEnabled, wakeListening, wakeHint, toggleWakeWord } = useWakeWord();
+  const { wakeSupported, wakeEnabled, wakeListening, wakeHint, toggleWakeWord, setGenieMicBusy } = useWakeWord();
+
+  // Whenever desktop drawer closes, guarantee background "Hey Twiggy" wake mic resumes!
+  useEffect(() => {
+    if (!open && location.pathname !== "/genie") {
+      setGenieMicBusy(false);
+    }
+  }, [open, location.pathname, setGenieMicBusy]);
 
   useEffect(() => {
     const onToggle = () => setOpen((v) => !v);

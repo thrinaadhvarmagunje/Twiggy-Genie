@@ -114,14 +114,12 @@ export const WakeWordProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setWakeHint(cleaned ? `Heard: "${cleaned}"` : "Waking up Twiggy Genie...");
       window.setTimeout(() => setWakeHint(null), 2600);
 
-      // Store pending wake payload so mobile route navigation NEVER drops the command before GeniePage mounts!
+      // Store pending wake payload ALWAYS so neither mobile route nav NOR desktop drawer mount drops the command!
+      const win = window as unknown as { __twiggyPendingWake?: { command: string; ts: number } };
+      win.__twiggyPendingWake = { command: cleaned, ts: Date.now() };
       const isMobile = window.innerWidth < 768;
       const navigatingToGenie = isMobile && location.pathname !== "/genie";
       if (navigatingToGenie) {
-        (window as unknown as { __twiggyPendingWake?: { command: string; ts: number } }).__twiggyPendingWake = {
-          command: cleaned,
-          ts: Date.now(),
-        };
         navigate("/genie");
       } else {
         window.setTimeout(() => {
@@ -135,13 +133,6 @@ export const WakeWordProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const isOnGeniePageRef = useRef(location.pathname === "/genie");
-  useEffect(() => {
-    isOnGeniePageRef.current = location.pathname === "/genie";
-    // On mobile phones, Android Chrome only allows ONE mic owner — always release wake mic while on /genie!
-    if (isOnGeniePageRef.current) {
-      stopRecognizer();
-    }
-  }, [location.pathname, stopRecognizer]);
 
   const startRecognizer = useCallback(() => {
     if (!wakeSupported || !enabledRef.current || busyRef.current || isOnGeniePageRef.current) return;
@@ -185,7 +176,7 @@ export const WakeWordProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       rec.onend = () => {
         recRef.current = null;
         setWakeListening(false);
-        if (enabledRef.current && !busyRef.current) {
+        if (enabledRef.current && !busyRef.current && !isOnGeniePageRef.current) {
           restartTimerRef.current = window.setTimeout(() => {
             startRecognizer();
           }, 700);
@@ -201,28 +192,51 @@ export const WakeWordProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [wakeSupported, stopRecognizer, triggerWake]);
 
-  // Attempt auto-start on mount AND on first user gesture (satisfies browser mic policy)
+  // Stop wake mic on /genie (Android Chrome allows only 1 mic owner) AND RESTART IT when returning Home/other pages!
+  useEffect(() => {
+    const onGenie = location.pathname === "/genie";
+    isOnGeniePageRef.current = onGenie;
+    if (onGenie) {
+      stopRecognizer();
+    } else if (enabledRef.current) {
+      busyRef.current = false;
+      if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = window.setTimeout(() => {
+        startRecognizer();
+      }, 450);
+    }
+  }, [location.pathname, stopRecognizer, startRecognizer]);
+
+  // Auto-start on mount, on tab focus return, and on user gestures (so wake word NEVER stays dead!)
   useEffect(() => {
     if (!wakeSupported || !wakeEnabled) {
       stopRecognizer();
       return;
     }
     startRecognizer();
-    const onFirstGesture = () => {
-      if (enabledRef.current && !busyRef.current && !recRef.current) {
+    const tryResume = () => {
+      if (
+        enabledRef.current &&
+        !busyRef.current &&
+        !isOnGeniePageRef.current &&
+        !recRef.current &&
+        document.visibilityState === "visible"
+      ) {
         startRecognizer();
       }
     };
     const onLangChange = () => {
       stopRecognizer();
-      if (enabledRef.current && !busyRef.current) {
+      if (enabledRef.current && !busyRef.current && !isOnGeniePageRef.current) {
         restartTimerRef.current = window.setTimeout(() => startRecognizer(), 200);
       }
     };
-    window.addEventListener("pointerdown", onFirstGesture, { once: true, passive: true });
+    window.addEventListener("pointerdown", tryResume, { passive: true });
+    document.addEventListener("visibilitychange", tryResume);
     window.addEventListener("twiggy:lang-changed", onLangChange);
     return () => {
-      window.removeEventListener("pointerdown", onFirstGesture);
+      window.removeEventListener("pointerdown", tryResume);
+      document.removeEventListener("visibilitychange", tryResume);
       window.removeEventListener("twiggy:lang-changed", onLangChange);
       stopRecognizer();
     };
@@ -233,10 +247,11 @@ export const WakeWordProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       busyRef.current = busy;
       if (busy) {
         stopRecognizer();
-      } else if (enabledRef.current) {
+      } else if (enabledRef.current && !isOnGeniePageRef.current) {
+        if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
         restartTimerRef.current = window.setTimeout(() => {
           startRecognizer();
-        }, 650);
+        }, 550);
       }
     },
     [stopRecognizer, startRecognizer],

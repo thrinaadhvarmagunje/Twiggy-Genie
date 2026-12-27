@@ -939,14 +939,15 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       }
     };
 
+    const win = window as unknown as { __twiggyPendingWake?: { command: string; ts: number } };
     const onWake = (ev: Event) => {
+      delete win.__twiggyPendingWake;
       const custom = ev as CustomEvent<{ command?: string }>;
       handleWakeCommand(custom.detail?.command);
     };
     window.addEventListener("twiggy:wake-genie", onWake);
 
-    // Consume pending wake command if user said "Hey Twiggy" before /genie finished mounting
-    const win = window as unknown as { __twiggyPendingWake?: { command: string; ts: number } };
+    // Consume pending wake command if user said "Hey Twiggy" before /genie or desktop drawer finished mounting
     if (win.__twiggyPendingWake && Date.now() - win.__twiggyPendingWake.ts < 8000) {
       const pending = win.__twiggyPendingWake;
       delete win.__twiggyPendingWake;
