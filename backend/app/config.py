@@ -55,8 +55,8 @@ class Settings(BaseSettings):
     vapid_private_key: str = ""
     vapid_subject: str = "mailto:admin@twiggy.in"
 
-    # Order lifecycle simulator
-    simulator_step_seconds: float = 12.0
+    # Order lifecycle simulator (used for unowned dataset restaurants R001–R120 per M2 brief)
+    simulator_step_seconds: float = 25.0
     disable_simulator: bool = False
 
     # Dataset path

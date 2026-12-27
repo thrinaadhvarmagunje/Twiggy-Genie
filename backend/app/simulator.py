@@ -61,6 +61,20 @@ class OrderEventBroker:
         settings = get_settings()
         if settings.disable_simulator:
             return
+        # Real partner-owned restaurants (registered at /partner) MUST wait for manual
+        # Accept / Preparing / Out for Delivery / Delivered actions — NEVER auto-advance!
+        # Unowned dataset restaurants (R001–R120) still use the M2 lifecycle simulator.
+        from .models import Restaurant
+        check_db = SessionLocal()
+        try:
+            ord_obj = check_db.query(Order).filter(Order.id == order_id).first()
+            if ord_obj:
+                rest = check_db.query(Restaurant).filter(Restaurant.id == ord_obj.restaurant_id).first()
+                if rest and rest.owner_user_id:
+                    return
+        finally:
+            check_db.close()
+
         # Prefer Celery + Redis worker when REDIS_URL is configured
         try:
             from .celery_app import schedule_order_lifecycle_celery
@@ -124,6 +138,9 @@ def _advance_order_in_db(order_id: str, next_status: str, message: str) -> dict 
         from .models import Restaurant
 
         rest = db.query(Restaurant).filter(Restaurant.id == order.restaurant_id).first()
+        if rest and rest.owner_user_id:
+            # Never auto-advance orders belonging to a live partner-managed restaurant
+            return None
         db.commit()
         return {
             "order_id": order.id,
@@ -133,6 +150,7 @@ def _advance_order_in_db(order_id: str, next_status: str, message: str) -> dict 
             "message": message,
             "eta_minutes": 0 if next_status == "DELIVERED" else max(3, order.eta_minutes - 5),
             "rider_name": order.rider_name,
+            "rider_phone": order.rider_phone,
             "created_at": now.isoformat(),
         }
     finally:
