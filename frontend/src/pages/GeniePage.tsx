@@ -426,6 +426,12 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
 
       const checkSilence = () => {
         if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== "recording") return;
+        const now = Date.now();
+        // Ignore first 350ms after mic opens so trailing speaker echo never triggers speech
+        if (now - startTs < 350) {
+          vadRafRef.current = window.requestAnimationFrame(checkSilence);
+          return;
+        }
         analyser.getByteTimeDomainData(buf);
         let sum = 0;
         for (let i = 0; i < buf.length; i++) {
@@ -433,8 +439,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
           sum += v * v;
         }
         const rms = Math.sqrt(sum / buf.length);
-        const now = Date.now();
-        if (rms > 0.025) {
+        if (rms > 0.028) {
           spokeAtLeastOnce = true;
           lastLoudTs = now;
         }
@@ -640,13 +645,24 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       flushActiveReveal();
       setSpeaking(false);
       onRevealComplete?.();
+      // Only auto-reopen mic strictly AFTER speechSynthesis is completely finished & silent!
       if (voiceEnabledRef.current) {
-        setVoiceStatus("Your turn — listening...");
-        window.setTimeout(() => {
-          if (voiceEnabledRef.current && !streamingRef.current && speechSessionRef.current === mySession) {
-            startListeningRef.current();
+        setVoiceStatus("Response complete — opening mic...");
+        const waitUntilSilentAndListen = (attempt = 0) => {
+          if (!voiceEnabledRef.current || streamingRef.current || speechSessionRef.current !== mySession) {
+            return;
           }
-        }, 550);
+          const synthBusy =
+            "speechSynthesis" in window &&
+            (window.speechSynthesis.speaking || window.speechSynthesis.pending);
+          if (synthBusy && attempt < 40) {
+            window.setTimeout(() => waitUntilSilentAndListen(attempt + 1), 300);
+            return;
+          }
+          setVoiceStatus("Your turn — listening...");
+          startListeningRef.current();
+        };
+        window.setTimeout(() => waitUntilSilentAndListen(0), 1100);
       } else {
         setVoiceStatus(null);
       }
@@ -719,8 +735,21 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       };
       utter.onend = advance;
       utter.onerror = advance;
-      const chunkTimeoutMs = Math.min(14000, Math.max(3200, chunkText.length * 85));
-      speakTimerRef.current = window.setTimeout(advance, chunkTimeoutMs);
+      // Generous timeout that checks if browser is STILL actively speaking (esp. slower Telugu/Hindi voices)
+      const waitChunkTimeout = (waited = 0) => {
+        if (chunkDone || speechSessionRef.current !== mySession) return;
+        const stillSpeaking =
+          "speechSynthesis" in window &&
+          (window.speechSynthesis.speaking || window.speechSynthesis.pending);
+        const maxHardMs = Math.max(12000, chunkText.length * 190);
+        if (stillSpeaking && waited < maxHardMs) {
+          speakTimerRef.current = window.setTimeout(() => waitChunkTimeout(waited + 1000), 1000);
+          return;
+        }
+        advance();
+      };
+      const initialChunkMs = Math.max(6000, chunkText.length * 140);
+      speakTimerRef.current = window.setTimeout(() => waitChunkTimeout(initialChunkMs), initialChunkMs);
       window.speechSynthesis.speak(utter);
     };
 
