@@ -6,6 +6,7 @@ import {
   Clock,
   Filter,
   Flame,
+  Mic,
   RotateCcw,
   ShieldCheck,
   Sparkles,
@@ -16,6 +17,7 @@ import { Navbar } from "../components/Navbar";
 import { RestaurantCard } from "../components/RestaurantCard";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
+import { useWakeWord } from "../context/WakeWordContext";
 import { apiFetch } from "../lib/api";
 import { MIND_CAROUSEL_ITEMS } from "../lib/cuisineArt";
 import type { Restaurant, SuggestionResponse, UsualPreference } from "../lib/types";
@@ -23,6 +25,7 @@ import type { Restaurant, SuggestionResponse, UsualPreference } from "../lib/typ
 export const HomePage: React.FC = () => {
   const { user, city, liveCoords } = useAuth();
   const { addToCart } = useCart();
+  const { wakeSupported, wakeEnabled, wakeListening, toggleWakeWord } = useWakeWord();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -296,9 +299,32 @@ export const HomePage: React.FC = () => {
         <section className="pt-8">
           <div className="rounded-2xl bg-gradient-to-r from-[#FFF5EC] via-[#FFF9F4] to-[#FFFFFF] border border-orange-200/70 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center gap-4">
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[#FC8019]">
+              <div className="flex items-center gap-2 flex-wrap text-[11px] font-extrabold uppercase tracking-wider text-[#FC8019]">
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Twiggy Genie Voice &amp; MCP Assistant</span>
+                {wakeSupported && (
+                  <button
+                    type="button"
+                    onClick={toggleWakeWord}
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] normal-case tracking-normal border transition ${
+                      wakeListening
+                        ? "bg-emerald-50 text-[#1BA672] border-emerald-300"
+                        : wakeEnabled
+                          ? "bg-orange-100 text-[#FC8019] border-orange-300"
+                          : "bg-gray-100 text-gray-500 border-gray-200"
+                    }`}
+                    title='Hands-free wake word: say "Hey Twiggy" to wake up voice ordering!'
+                  >
+                    <Mic className={`w-3 h-3 ${wakeListening ? "animate-pulse" : ""}`} />
+                    <span>
+                      {wakeListening
+                        ? 'Listening: Say "Hey Twiggy"'
+                        : wakeEnabled
+                          ? 'Voice Wake: Say "Hey Twiggy"'
+                          : 'Enable "Hey Twiggy"'}
+                    </span>
+                  </button>
+                )}
                 {user && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-[#1BA672] text-[10px] normal-case tracking-normal border border-emerald-200">
                     <ShieldCheck className="w-3 h-3" />

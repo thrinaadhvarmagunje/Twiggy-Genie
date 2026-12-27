@@ -23,6 +23,7 @@ import { OrderTrackingCard } from "../components/OrderTrackingCard";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { useOrderNotifications } from "../context/OrderNotificationContext";
+import { useWakeWord } from "../context/WakeWordContext";
 import { getAgentChatUrl, getStoredToken } from "../lib/api";
 import type { Cart, Order, OrderPreview, ToolTrace } from "../lib/types";
 
@@ -66,13 +67,17 @@ const QUICK_PROMPTS = [
   "My usual order",
 ];
 
-// Simple browser SpeechRecognition typing
+// Simple browser SpeechRecognition typing (supports continuous + interimResults for pause tolerance)
 type SpeechRecognitionLike = {
   lang: string;
+  continuous: boolean;
   interimResults: boolean;
-  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult: ((ev: {
+    resultIndex: number;
+    results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+  }) => void) | null;
   onend: (() => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
   start: () => void;
   stop: () => void;
 };
@@ -86,6 +91,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   const { user, openAuthModal, liveCoords, gpsLoading, enableLiveLocation } = useAuth();
   const { cart, setCartDirect, setCheckoutOpen, showToast } = useCart();
   const { watchOrdersNow } = useOrderNotifications();
+  const { setGenieMicBusy } = useWakeWord();
   const [searchParams] = useSearchParams();
 
   const [messages, setMessages] = useState<ChatMsg[]>([
@@ -114,6 +120,15 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   const startListeningRef = useRef<() => void>(() => {});
   const sendMessageRef = useRef<(t?: string) => void>(() => {});
   const speakTimerRef = useRef<number | null>(null);
+  const revealIntervalRef = useRef<number | null>(null);
+  const silenceTimerRef = useRef<number | null>(null);
+  const manualStopRef = useRef(false);
+
+  // Tell background "Hey Twiggy" wake listener to pause while Genie mic/TTS is active
+  useEffect(() => {
+    setGenieMicBusy(listening || speaking);
+    return () => setGenieMicBusy(false);
+  }, [listening, speaking, setGenieMicBusy]);
 
   useEffect(() => {
     voiceEnabledRef.current = voiceEnabled;
@@ -143,6 +158,11 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   };
 
   const stopListening = () => {
+    manualStopRef.current = true;
+    if (silenceTimerRef.current) {
+      window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -157,12 +177,21 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       window.clearTimeout(speakTimerRef.current);
       speakTimerRef.current = null;
     }
+    if (revealIntervalRef.current) {
+      window.clearInterval(revealIntervalRef.current);
+      revealIntervalRef.current = null;
+    }
     if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
     setSpeaking(false);
   };
 
+  /**
+   * Continuous pause-tolerant listening:
+   * - `continuous: true` + `interimResults: true` keeps mic open across natural word gaps!
+   * - Smart 2.4-second silence debounce waits until the user actually finishes speaking before auto-sending.
+   */
   const startListening = () => {
     const w = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionLike;
@@ -173,48 +202,97 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       alert("Voice input is not supported in this browser. Try Chrome or Edge!");
       return;
     }
-    // Always stop previous session & TTS first so mic never records the AI's own voice
     stopSpeaking();
     stopListening();
+    manualStopRef.current = false;
 
     try {
       const rec = new SR();
       rec.lang = voiceLang === "auto" ? "en-IN" : voiceLang;
-      rec.interimResults = false;
-      let capturedTranscript = "";
+      rec.continuous = true;
+      rec.interimResults = true;
+      let finalText = "";
+      let latestCombined = "";
+      let submitted = false;
+
+      const commitTranscript = () => {
+        if (submitted) return;
+        const payload = latestCombined.trim();
+        if (!payload) return;
+        submitted = true;
+        manualStopRef.current = true;
+        if (silenceTimerRef.current) {
+          window.clearTimeout(silenceTimerRef.current);
+          silenceTimerRef.current = null;
+        }
+        try {
+          rec.stop();
+        } catch {
+          // ignore
+        }
+        recognitionRef.current = null;
+        setListening(false);
+        setInput(payload);
+        setVoiceStatus(`Heard: "${payload}"`);
+        window.setTimeout(() => {
+          sendMessageRef.current(payload);
+        }, 60);
+      };
+
+      const resetSilenceTimer = () => {
+        if (silenceTimerRef.current) window.clearTimeout(silenceTimerRef.current);
+        // Generous 2.4s silence gap so natural thinking pauses NEVER cut off mid-sentence!
+        silenceTimerRef.current = window.setTimeout(commitTranscript, 2400);
+      };
 
       rec.onresult = (ev) => {
-        const transcript = ev.results?.[0]?.[0]?.transcript?.trim() || "";
-        if (transcript) {
-          capturedTranscript = transcript;
-          setInput(transcript);
-          setVoiceStatus(`Heard: "${transcript}"`);
-          // Auto-send immediately without requiring a manual Send tap!
-          window.setTimeout(() => {
-            sendMessageRef.current(transcript);
-          }, 80);
+        let interim = "";
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const piece = ev.results[i]?.[0]?.transcript || "";
+          if (ev.results[i].isFinal) {
+            finalText += (finalText ? " " : "") + piece.trim();
+          } else {
+            interim += piece;
+          }
+        }
+        latestCombined = `${finalText} ${interim}`.replace(/\s{2,}/g, " ").trim();
+        if (latestCombined) {
+          setInput(latestCombined);
+          setVoiceStatus(`Listening (pause 2.4s to send): "${latestCombined}"`);
+          resetSilenceTimer();
         }
       };
 
-      rec.onerror = () => {
+      rec.onerror = (ev) => {
+        // Ignore harmless no-speech events while waiting for user to speak
+        if (ev?.error === "no-speech" && !manualStopRef.current) return;
+        if (silenceTimerRef.current) {
+          window.clearTimeout(silenceTimerRef.current);
+          silenceTimerRef.current = null;
+        }
         setListening(false);
         recognitionRef.current = null;
-        if (!capturedTranscript) {
+        if (!latestCombined) {
           setVoiceStatus("Didn't catch that — tap mic to speak again.");
         }
       };
 
       rec.onend = () => {
-        setListening(false);
         recognitionRef.current = null;
-        if (!capturedTranscript && !streamingRef.current) {
+        if (latestCombined && !submitted && !manualStopRef.current) {
+          // Browser ended early during a pause — send what we captured cleanly
+          commitTranscript();
+          return;
+        }
+        setListening(false);
+        if (!submitted && !streamingRef.current) {
           setVoiceStatus(null);
         }
       };
 
       recognitionRef.current = rec;
       setListening(true);
-      setVoiceStatus("Listening... speak now");
+      setVoiceStatus("Listening... take your time (pauses allowed!)");
       rec.start();
     } catch {
       setListening(false);
@@ -226,20 +304,84 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
     startListeningRef.current = startListening;
   });
 
-  const speakText = (text: string, detected?: string) => {
-    if (!voiceEnabledRef.current || !("speechSynthesis" in window)) return;
-    stopListening();
-    stopSpeaking();
-    const clean = text
+  /**
+   * Synchronized Voice + Progressive Text reveal:
+   * - Reveals the assistant reply word-by-word in sync with `SpeechSynthesisUtterance` `onboundary` events
+   * - Falls back smoothly to timed word cadence if the browser voice doesn't fire `onboundary`
+   * - Guarantees text & voice match word-for-word instead of dumping all text at once!
+   */
+  const speakAndSyncText = (
+    fullReply: string,
+    assistantId: string,
+    detected?: string,
+    onRevealComplete?: () => void,
+  ) => {
+    const cleanForSpeech = fullReply
       .replace(/[*_`#|>]/g, " ")
       .replace(/\s{2,}/g, " ")
       .trim()
-      .slice(0, 420);
-    if (!clean) return;
+      .slice(0, 520);
 
-    const utter = new SpeechSynthesisUtterance(clean);
+    const canSpeak = voiceEnabledRef.current && "speechSynthesis" in window && Boolean(cleanForSpeech);
+    if (!canSpeak) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === assistantId ? { ...m, content: fullReply } : m)),
+      );
+      onRevealComplete?.();
+      return;
+    }
+
+    stopListening();
+    stopSpeaking();
+
+    const words = fullReply.split(/(\s+)/); // preserves spacing & newlines!
+    const totalChars = Math.max(1, cleanForSpeech.length);
+    let boundaryFired = false;
+    let charIdx = 0;
+
+    // Clear bubble content initially so text reveals strictly WITH the voice
+    setMessages((prev) =>
+      prev.map((m) => (m.id === assistantId ? { ...m, content: "" } : m)),
+    );
+
+    const revealToRatio = (ratio: number) => {
+      const targetLen = Math.min(fullReply.length, Math.max(1, Math.ceil(fullReply.length * ratio)));
+      // Snap cleanly to word boundary so half-words don't flicker
+      let cut = targetLen;
+      while (cut < fullReply.length && !/\s/.test(fullReply[cut])) cut++;
+      const partial = fullReply.slice(0, cut);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === assistantId ? { ...m, content: partial } : m)),
+      );
+    };
+
+    const utter = new SpeechSynthesisUtterance(cleanForSpeech);
     utter.lang = voiceLang === "auto" ? langToBcp47(detected) : voiceLang;
-    utter.rate = 1.03;
+    utter.rate = 1.0;
+
+    // Timed fallback cadence (~155 WPM matching utter.rate=1.0) when browser lacks `onboundary`
+    const wordStepCount = Math.max(1, fullReply.split(/\s+/).length);
+    let step = 0;
+    const msPerWord = Math.max(140, Math.min(340, Math.round((totalChars * 68) / wordStepCount)));
+    revealIntervalRef.current = window.setInterval(() => {
+      if (boundaryFired) return;
+      step += 1;
+      const ratio = Math.min(1, step / wordStepCount);
+      revealToRatio(ratio);
+      if (ratio >= 1 && revealIntervalRef.current) {
+        window.clearInterval(revealIntervalRef.current);
+        revealIntervalRef.current = null;
+      }
+    }, msPerWord);
+
+    utter.onboundary = (ev) => {
+      if (typeof ev.charIndex === "number" && ev.charIndex >= charIdx) {
+        boundaryFired = true;
+        charIdx = ev.charIndex;
+        const ratio = Math.min(1, (charIdx + 8) / totalChars);
+        revealToRatio(ratio);
+      }
+    };
 
     let resumed = false;
     const afterSpeech = () => {
@@ -250,7 +392,15 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
         window.clearTimeout(speakTimerRef.current);
         speakTimerRef.current = null;
       }
-      // Interactive hands-free loop: auto re-open Mic after AI finishes replying!
+      if (revealIntervalRef.current) {
+        window.clearInterval(revealIntervalRef.current);
+        revealIntervalRef.current = null;
+      }
+      // Guarantee full text is cleanly displayed once speech completes
+      setMessages((prev) =>
+        prev.map((m) => (m.id === assistantId ? { ...m, content: fullReply } : m)),
+      );
+      onRevealComplete?.();
       if (voiceEnabledRef.current) {
         setVoiceStatus("Your turn — listening...");
         window.setTimeout(() => {
@@ -265,14 +415,14 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
 
     utter.onstart = () => {
       setSpeaking(true);
-      setVoiceStatus("Speaking... (tap mic to interrupt)");
+      setVoiceStatus("Speaking in sync... (tap mic to interrupt)");
     };
     utter.onend = afterSpeech;
     utter.onerror = afterSpeech;
-    // Safety fallback timer in case Android Chrome fails to emit `onend`
-    const estMs = Math.min(20000, Math.max(3500, clean.length * 75));
+    const estMs = Math.min(28000, Math.max(4000, cleanForSpeech.length * 80));
     speakTimerRef.current = window.setTimeout(afterSpeech, estMs);
     window.speechSynthesis.speak(utter);
+    void words;
   };
 
   const toggleVoiceInput = () => {
@@ -288,6 +438,27 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
     }
     startListening();
   };
+
+  // Listen for global "Hey Twiggy" wake word!
+  useEffect(() => {
+    const onWake = (ev: Event) => {
+      const custom = ev as CustomEvent<{ command?: string }>;
+      const cmd = (custom.detail?.command || "").trim();
+      setVoiceEnabled(true);
+      voiceEnabledRef.current = true;
+      if (cmd) {
+        setVoiceStatus(`Heard "Hey Twiggy" → "${cmd}"`);
+        window.setTimeout(() => sendMessageRef.current(cmd), 120);
+      } else {
+        const greetId = `wake_${Date.now()}`;
+        const greetText = "Yes! I'm listening — what would you like to order today?";
+        setMessages((prev) => [...prev, { id: greetId, role: "assistant", content: "" }]);
+        speakAndSyncText(greetText, greetId, "english");
+      }
+    };
+    window.addEventListener("twiggy:wake-genie", onWake);
+    return () => window.removeEventListener("twiggy:wake-genie", onWake);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -369,23 +540,30 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
                   ),
                 );
               } else if (currentEvent === "delta") {
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantId ? { ...m, content: m.content + (data.text || "") } : m,
-                  ),
-                );
+                // When Voice Mode is OFF, show real SSE streamed chunks immediately!
+                // When Voice Mode is ON, hold text reveal until `speakAndSyncText` syncs word-by-word with TTS!
+                if (!voiceEnabledRef.current) {
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === assistantId ? { ...m, content: m.content + (data.text || "") } : m,
+                    ),
+                  );
+                }
               } else if (currentEvent === "done") {
                 if (data.cart) setCartDirect(data.cart as Cart);
                 if (data.order) {
                   setLatestOrder(data.order as Order);
                   watchOrdersNow();
                 }
+                if (data.detected_language) setDetectedLangBadge(data.detected_language);
+                const fullReply = data.reply || "";
+                // Attach structured cards cleanly & synchronize text reveal with spoken voice!
                 setMessages((prev) =>
                   prev.map((m) =>
                     m.id === assistantId
                       ? {
                           ...m,
-                          content: data.reply || m.content,
+                          content: voiceEnabledRef.current ? m.content : (fullReply || m.content),
                           preview: data.preview || null,
                           order: data.order || null,
                           priceComparison: data.price_comparison || null,
@@ -395,8 +573,9 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
                       : m,
                   ),
                 );
-                if (data.detected_language) setDetectedLangBadge(data.detected_language);
-                if (data.reply) speakText(data.reply, data.detected_language);
+                if (fullReply && voiceEnabledRef.current) {
+                  speakAndSyncText(fullReply, assistantId, data.detected_language);
+                }
               }
             } catch {
               // ignore chunk JSON error

@@ -16,6 +16,7 @@ Supports:
    - Confirmation-before-order flow with real confirmation_id from preview_order
 """
 
+import asyncio
 import json
 import re
 import time
@@ -1087,14 +1088,15 @@ async def stream_genie_sse(result: AgentTurnResult) -> AsyncGenerator[str, None]
     for t in result.tool_trace:
         yield f"event: tool\ndata: {json.dumps(t.to_dict())}\n\n"
 
-    # Stream reply text in readable token chunks
+    # Stream reply text progressively in small word chunks for real-time UX
     words = result.reply.split(" ")
-    chunk_size = 4
+    chunk_size = 2
     for i in range(0, len(words), chunk_size):
         piece = " ".join(words[i : i + chunk_size])
         if i + chunk_size < len(words):
             piece += " "
         yield f"event: delta\ndata: {json.dumps({'text': piece})}\n\n"
+        await asyncio.sleep(0.055)
 
     payload = {
         "reply": result.reply,

@@ -8,6 +8,7 @@ import { ProfileModal } from "./components/ProfileModal";
 import { AuthProvider } from "./context/AuthContext";
 import { CartProvider } from "./context/CartContext";
 import { OrderNotificationProvider } from "./context/OrderNotificationContext";
+import { WakeWordProvider } from "./context/WakeWordContext";
 import { AccountPage } from "./pages/AccountPage";
 import { GeniePage } from "./pages/GeniePage";
 import { GroupOrderPage } from "./pages/GroupOrderPage";
@@ -23,21 +24,23 @@ export function App() {
       <AuthProvider>
         <OrderNotificationProvider>
           <CartProvider>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/restaurant/:id" element={<RestaurantPage />} />
-              <Route path="/genie" element={<GeniePage />} />
-              <Route path="/order" element={<OrderDeepLinkPage />} />
-              <Route path="/orders" element={<OrdersPage />} />
-              <Route path="/account" element={<AccountPage />} />
-              <Route path="/partner" element={<PartnerPage />} />
-              <Route path="/group/:code" element={<GroupOrderPage />} />
-            </Routes>
-            <MobileBottomNav />
-            <GenieDrawer />
-            <CartDrawer />
-            <CheckoutModal />
-            <ProfileModal />
+            <WakeWordProvider>
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/restaurant/:id" element={<RestaurantPage />} />
+                <Route path="/genie" element={<GeniePage />} />
+                <Route path="/order" element={<OrderDeepLinkPage />} />
+                <Route path="/orders" element={<OrdersPage />} />
+                <Route path="/account" element={<AccountPage />} />
+                <Route path="/partner" element={<PartnerPage />} />
+                <Route path="/group/:code" element={<GroupOrderPage />} />
+              </Routes>
+              <MobileBottomNav />
+              <GenieDrawer />
+              <CartDrawer />
+              <CheckoutModal />
+              <ProfileModal />
+            </WakeWordProvider>
           </CartProvider>
         </OrderNotificationProvider>
       </AuthProvider>
