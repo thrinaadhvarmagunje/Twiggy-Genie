@@ -160,7 +160,11 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   const vadRafRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const voiceLangRef = useRef(voiceLang);
-  const activeRevealRef = useRef<{ assistantId: string; fullReply: string } | null>(null);
+  const activeRevealRef = useRef<{
+    assistantId: string;
+    fullReply: string;
+    pendingCards?: Partial<ChatMsg>;
+  } | null>(null);
   const activeUtterRef = useRef<SpeechSynthesisUtterance | null>(null);
   const speechSessionRef = useRef(0);
 
@@ -245,7 +249,11 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
     if (active) {
       activeRevealRef.current = null;
       setMessages((prev) =>
-        prev.map((m) => (m.id === active.assistantId ? { ...m, content: active.fullReply } : m)),
+        prev.map((m) =>
+          m.id === active.assistantId
+            ? { ...m, content: active.fullReply, ...(active.pendingCards || {}) }
+            : m,
+        ),
       );
     }
   };
@@ -592,13 +600,16 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
     fullReply: string,
     assistantId: string,
     detected?: string,
+    pendingCards?: Partial<ChatMsg>,
     onRevealComplete?: () => void,
   ) => {
     const chunks = splitSpeechChunks(fullReply);
     const canSpeak = voiceEnabledRef.current && "speechSynthesis" in window && chunks.length > 0;
     if (!canSpeak) {
       setMessages((prev) =>
-        prev.map((m) => (m.id === assistantId ? { ...m, content: fullReply } : m)),
+        prev.map((m) =>
+          m.id === assistantId ? { ...m, content: fullReply, ...(pendingCards || {}) } : m,
+        ),
       );
       onRevealComplete?.();
       return;
@@ -608,9 +619,20 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
     stopSpeaking();
 
     const mySession = speechSessionRef.current;
-    activeRevealRef.current = { assistantId, fullReply };
+    activeRevealRef.current = { assistantId, fullReply, pendingCards };
 
-    // Clear bubble initially so words reveal smoothly WITH the voice
+    // Pre-compute weighted chunk spans by actual character length so delivery/ETA details stay in lockstep!
+    const totalChunkChars = Math.max(1, chunks.reduce((sum, c) => sum + c.length, 0));
+    const chunkStarts: number[] = [];
+    const chunkSpans: number[] = [];
+    let acc = 0;
+    for (const c of chunks) {
+      chunkStarts.push(acc / totalChunkChars);
+      chunkSpans.push(c.length / totalChunkChars);
+      acc += c.length;
+    }
+
+    // Clear bubble initially so words & action cards reveal cleanly WITH the voice
     setMessages((prev) =>
       prev.map((m) => (m.id === assistantId ? { ...m, content: "" } : m)),
     );
@@ -675,8 +697,8 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
         return;
       }
       const chunkText = chunks[chunkIdx];
-      const baseRatio = chunkIdx / chunks.length;
-      const spanRatio = 1 / chunks.length;
+      const baseRatio = chunkStarts[chunkIdx];
+      const spanRatio = chunkSpans[chunkIdx];
 
       if (revealIntervalRef.current) {
         window.clearInterval(revealIntervalRef.current);
@@ -692,11 +714,11 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       utter.rate = 1.02;
       activeUtterRef.current = utter;
 
-      // Smooth per-chunk timed reveal fallback (works identically on Telugu/Hindi/English voices!)
+      // Fast, natural per-chunk word cadence matched closely to spoken speed (no lagging behind voice!)
       const chunkWords = Math.max(1, chunkText.split(/\s+/).length);
       let wStep = 0;
       let boundaryHit = false;
-      const msPerWord = Math.max(130, Math.min(310, Math.round((chunkText.length * 62) / chunkWords)));
+      const msPerWord = Math.max(85, Math.min(185, Math.round((chunkText.length * 44) / chunkWords)));
       revealIntervalRef.current = window.setInterval(() => {
         if (boundaryHit || speechSessionRef.current !== mySession) return;
         wStep += 1;
@@ -888,24 +910,28 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
                 }
                 if (data.detected_language) setDetectedLangBadge(data.detected_language);
                 const fullReply = data.reply || "";
-                // Attach structured cards cleanly & synchronize text reveal with spoken voice!
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantId
-                      ? {
-                          ...m,
-                          content: voiceEnabledRef.current ? m.content : (fullReply || m.content),
-                          preview: data.preview || null,
-                          order: data.order || null,
-                          priceComparison: data.price_comparison || null,
-                          highValuePrompt: Boolean(data.high_value_prompt),
-                          ignoredInjection: Boolean(data.ignored_injection),
-                        }
-                      : m,
-                  ),
-                );
+                const cardsPayload: Partial<ChatMsg> = {
+                  preview: data.preview || null,
+                  order: data.order || null,
+                  priceComparison: data.price_comparison || null,
+                  highValuePrompt: Boolean(data.high_value_prompt),
+                  ignoredInjection: Boolean(data.ignored_injection),
+                };
                 if (fullReply && voiceEnabledRef.current) {
-                  speakAndSyncText(fullReply, assistantId, data.detected_language);
+                  // Hold action cards until text+voice finishes so cards never jump ahead of speech!
+                  speakAndSyncText(fullReply, assistantId, data.detected_language, cardsPayload);
+                } else {
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === assistantId
+                        ? {
+                            ...m,
+                            content: fullReply || m.content,
+                            ...cardsPayload,
+                          }
+                        : m,
+                    ),
+                  );
                 }
               }
             } catch {
