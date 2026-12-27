@@ -174,6 +174,11 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   const vadRafRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const voiceLangRef = useRef(voiceLang);
+  const detectedLangRef = useRef<string | null>(null);
+  const lastNotHeardRef = useRef<number>(0);
+  useEffect(() => {
+    detectedLangRef.current = detectedLangBadge;
+  }, [detectedLangBadge]);
   const activeRevealRef = useRef<{
     assistantId: string;
     fullReply: string;
@@ -269,6 +274,46 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
             : m,
         ),
       );
+    }
+  };
+
+  const getNotHeardPrompt = (): { text: string; langKey: string } => {
+    const selected = voiceLangRef.current;
+    const detected = (detectedLangRef.current || "").toLowerCase();
+    const key =
+      selected === "te-IN"
+        ? "telugu"
+        : selected === "hi-IN"
+          ? "hindi"
+          : selected === "en-IN"
+            ? "english"
+            : detected || "english";
+    const map: Record<string, string> = {
+      telugu: "క్షమించండి, మీ వాయిస్ సరిగ్గా వినిపించలేదు. దయచేసి మళ్ళీ చెప్పండి!",
+      tenglish: "Sorry, mee voice clear ga vinipinchaledhu. Please malli cheppandi!",
+      hindi: "माफ़ कीजिए, आपकी आवाज़ साफ़ सुनाई नहीं दी। कृपया फिर से बोलें!",
+      hinglish: "Sorry, aapki awaaz clear nahi aayi. Please dobara boliye!",
+      english: "Sorry, I didn't hear you clearly. Please speak again!",
+    };
+    return { text: map[key] || map.english, langKey: key };
+  };
+
+  const notifyVoiceNotHeard = (langOverride?: string) => {
+    if (checkoutOpenRef.current || manualStopRef.current) return;
+    const now = Date.now();
+    if (now - lastNotHeardRef.current < 1500) return;
+    lastNotHeardRef.current = now;
+    if (langOverride) detectedLangRef.current = langOverride;
+    const { text, langKey } = getNotHeardPrompt();
+    const msgId = `retry_${now}`;
+    setVoiceStatus(text);
+    setMessages((prev) => [
+      ...prev,
+      { id: msgId, role: "assistant", content: voiceEnabledRef.current ? "" : text },
+    ]);
+    if (voiceEnabledRef.current) {
+      // Speak the localized retry prompt in sync with the chat bubble!
+      speakAndSyncText(text, msgId, langKey);
     }
   };
 
@@ -373,8 +418,9 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
         }
         setListening(false);
         recognitionRef.current = null;
-        if (!latestCombined) {
-          setVoiceStatus("Didn't catch that — tap mic to speak again.");
+        if (!latestCombined && !manualStopRef.current) {
+          silentTurnsRef.current += 1;
+          notifyVoiceNotHeard();
         }
       };
 
@@ -562,7 +608,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
         const minSpeechPeak = Math.max(0.009, ambientRms * 1.8);
         if (vadEverRan && !spokeAtLeastOnce && peakRms < minSpeechPeak) {
           silentTurnsRef.current += 1;
-          setVoiceStatus("No speech detected — tap mic and speak close to phone.");
+          notifyVoiceNotHeard();
           return;
         }
 
@@ -570,7 +616,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
         const blob = new Blob(chunks, { type: actualMime });
         if (blob.size < 1800) {
           silentTurnsRef.current += 1;
-          setVoiceStatus("Didn't hear anything — tap mic and speak close to phone!");
+          notifyVoiceNotHeard();
           return;
         }
         setVoiceStatus("Transcribing (Auto: EN / తెలుగు / हिंदी / Mix)...");
@@ -604,7 +650,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
           const lowTr = transcript.toLowerCase().replace(/[^a-z0-9_ ]/g, "").trim();
           if (!transcript || !lowTr || lowTr === "no_speech" || lowTr === "no speech" || lowTr === "silence") {
             silentTurnsRef.current += 1;
-            setVoiceStatus("Didn't catch clear speech — tap mic to try again.");
+            notifyVoiceNotHeard(data.detected_language);
             return;
           }
           silentTurnsRef.current = 0;
