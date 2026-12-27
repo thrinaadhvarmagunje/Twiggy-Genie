@@ -114,19 +114,22 @@ export const WakeWordProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setWakeHint(cleaned ? `Heard: "${cleaned}"` : "Waking up Twiggy Genie...");
       window.setTimeout(() => setWakeHint(null), 2600);
 
-      // Dispatch global wake event (desktop drawer opens; GeniePage switches on voice mode)
+      // Store pending wake payload so mobile route navigation NEVER drops the command before GeniePage mounts!
       const isMobile = window.innerWidth < 768;
-      if (isMobile && location.pathname !== "/genie") {
+      const navigatingToGenie = isMobile && location.pathname !== "/genie";
+      if (navigatingToGenie) {
+        (window as unknown as { __twiggyPendingWake?: { command: string; ts: number } }).__twiggyPendingWake = {
+          command: cleaned,
+          ts: Date.now(),
+        };
         navigate("/genie");
-      }
-      window.setTimeout(
-        () => {
+      } else {
+        window.setTimeout(() => {
           window.dispatchEvent(
             new CustomEvent("twiggy:wake-genie", { detail: { command: cleaned } }),
           );
-        },
-        isMobile && location.pathname !== "/genie" ? 320 : 40,
-      );
+        }, 40);
+      }
     },
     [location.pathname, navigate, stopRecognizer],
   );

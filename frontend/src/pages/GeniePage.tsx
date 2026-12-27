@@ -815,16 +815,15 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
     startListening();
   };
 
-  // Listen for global "Hey Twiggy" wake word!
+  // Listen for global "Hey Twiggy" wake word AND consume any pending wake from mobile navigation!
   useEffect(() => {
-    const onWake = (ev: Event) => {
-      const custom = ev as CustomEvent<{ command?: string }>;
-      const cmd = (custom.detail?.command || "").trim();
+    const handleWakeCommand = (rawCmd?: string) => {
+      const cmd = (rawCmd || "").trim();
       setVoiceEnabled(true);
       voiceEnabledRef.current = true;
       if (cmd) {
         setVoiceStatus(`Heard "Hey Twiggy" → "${cmd}"`);
-        window.setTimeout(() => sendMessageRef.current(cmd), 120);
+        window.setTimeout(() => sendMessageRef.current(cmd), 150);
       } else {
         const greetId = `wake_${Date.now()}`;
         const greetText = "Yes! I'm listening — what would you like to order today?";
@@ -832,7 +831,21 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
         speakAndSyncText(greetText, greetId, "english");
       }
     };
+
+    const onWake = (ev: Event) => {
+      const custom = ev as CustomEvent<{ command?: string }>;
+      handleWakeCommand(custom.detail?.command);
+    };
     window.addEventListener("twiggy:wake-genie", onWake);
+
+    // Consume pending wake command if user said "Hey Twiggy" before /genie finished mounting
+    const win = window as unknown as { __twiggyPendingWake?: { command: string; ts: number } };
+    if (win.__twiggyPendingWake && Date.now() - win.__twiggyPendingWake.ts < 8000) {
+      const pending = win.__twiggyPendingWake;
+      delete win.__twiggyPendingWake;
+      window.setTimeout(() => handleWakeCommand(pending.command), 120);
+    }
+
     return () => window.removeEventListener("twiggy:wake-genie", onWake);
   }, []);
 
@@ -1024,7 +1037,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
               Twiggy Genie AI
             </h1>
             {!embedded && (
-              <p className="text-[11px] text-gray-500 mt-0.5 flex items-center gap-1 truncate">
+              <p className="hidden sm:flex text-[11px] text-gray-500 mt-0.5 items-center gap-1 truncate">
                 <ShieldCheck className="w-3 h-3 text-[#1BA672] shrink-0" />
                 MCP tools • EN / తెలుగు / हिंदी
               </p>
@@ -1048,7 +1061,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
               }`}
             >
               <LocateFixed className={`w-3.5 h-3.5 ${gpsLoading ? "animate-spin" : ""}`} />
-              <span>{liveCoords ? "GPS Live" : "Use GPS"}</span>
+              <span className="hidden sm:inline">{liveCoords ? "GPS Live" : "Use GPS"}</span>
             </button>
           )}
           <select
@@ -1057,13 +1070,13 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
             className="px-2 py-1.5 rounded-xl text-[11px] font-bold border border-gray-200 bg-white text-gray-600"
             title="Auto uses Gemini 2.5 Flash audio to auto-detect EN, తెలుగు, हिंदी, Tenglish & Hinglish!"
           >
-            <option value="auto">Auto (All)</option>
+            <option value="auto">Auto</option>
             <option value="en-IN">EN</option>
             <option value="hi-IN">हिंदी</option>
             <option value="te-IN">తెలుగు</option>
           </select>
           {!embedded && detectedLangBadge && (
-            <span className="px-2 py-1 rounded-full bg-orange-50 text-[#FC8019] text-[10px] font-extrabold uppercase border border-orange-200">
+            <span className="hidden sm:inline-block px-2 py-1 rounded-full bg-orange-50 text-[#FC8019] text-[10px] font-extrabold uppercase border border-orange-200">
               {detectedLangBadge}
             </span>
           )}
@@ -1077,7 +1090,7 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
             }`}
           >
             {voiceEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            {!embedded && <span>{voiceEnabled ? "Voice On" : "Voice Off"}</span>}
+            {!embedded && <span className="hidden sm:inline">{voiceEnabled ? "Voice On" : "Voice Off"}</span>}
           </button>
           {embedded && (
             <>
