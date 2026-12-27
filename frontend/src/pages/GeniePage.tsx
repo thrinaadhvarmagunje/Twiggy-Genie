@@ -160,6 +160,9 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   const vadRafRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const voiceLangRef = useRef(voiceLang);
+  const activeRevealRef = useRef<{ assistantId: string; fullReply: string } | null>(null);
+  const activeUtterRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const speechSessionRef = useRef(0);
 
   useEffect(() => {
     voiceLangRef.current = voiceLang;
@@ -237,7 +240,18 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
     setListening(false);
   };
 
+  const flushActiveReveal = () => {
+    const active = activeRevealRef.current;
+    if (active) {
+      activeRevealRef.current = null;
+      setMessages((prev) =>
+        prev.map((m) => (m.id === active.assistantId ? { ...m, content: active.fullReply } : m)),
+      );
+    }
+  };
+
   const stopSpeaking = () => {
+    speechSessionRef.current += 1;
     if (speakTimerRef.current) {
       window.clearTimeout(speakTimerRef.current);
       speakTimerRef.current = null;
@@ -246,9 +260,12 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       window.clearInterval(revealIntervalRef.current);
       revealIntervalRef.current = null;
     }
+    activeUtterRef.current = null;
     if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
+    // ALWAYS restore full reply text so a bubble can NEVER stay frozen mid-sentence!
+    flushActiveReveal();
     setSpeaking(false);
   };
 
@@ -532,24 +549,48 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   });
 
   /**
-   * Synchronized Voice + Progressive Text reveal:
-   * - Reveals the assistant reply word-by-word in sync with `SpeechSynthesisUtterance` `onboundary` events
-   * - Falls back smoothly to timed word cadence if the browser voice doesn't fire `onboundary`
-   * - Guarantees text & voice match word-for-word instead of dumping all text at once!
+   * Rock-solid sentence-chunked TTS + synchronized progressive text reveal:
+   * - Splits long replies (esp. Telugu/Hindi Unicode!) into <=150-char natural sentence chunks
+   *   to avoid Chrome's notorious 15-second SpeechSynthesis cutoff bug.
+   * - Holds `activeUtterRef` to prevent Chrome GC from silently killing speech mid-sentence.
+   * - Stores `activeRevealRef` so even if interrupted, 100% of `fullReply` is always displayed!
    */
+  const splitSpeechChunks = (text: string, maxLen = 145): string[] => {
+    const clean = text
+      .replace(/[*_`#|>]/g, " ")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    if (!clean) return [];
+    const sentences = clean.split(/(?<=[.!?।])\s+/);
+    const chunks: string[] = [];
+    for (const s of sentences) {
+      if (s.length <= maxLen) {
+        chunks.push(s);
+      } else {
+        const words = s.split(" ");
+        let buf = "";
+        for (const w of words) {
+          if ((buf + " " + w).trim().length > maxLen) {
+            if (buf.trim()) chunks.push(buf.trim());
+            buf = w;
+          } else {
+            buf = (buf ? buf + " " : "") + w;
+          }
+        }
+        if (buf.trim()) chunks.push(buf.trim());
+      }
+    }
+    return chunks.slice(0, 8);
+  };
+
   const speakAndSyncText = (
     fullReply: string,
     assistantId: string,
     detected?: string,
     onRevealComplete?: () => void,
   ) => {
-    const cleanForSpeech = fullReply
-      .replace(/[*_`#|>]/g, " ")
-      .replace(/\s{2,}/g, " ")
-      .trim()
-      .slice(0, 520);
-
-    const canSpeak = voiceEnabledRef.current && "speechSynthesis" in window && Boolean(cleanForSpeech);
+    const chunks = splitSpeechChunks(fullReply);
+    const canSpeak = voiceEnabledRef.current && "speechSynthesis" in window && chunks.length > 0;
     if (!canSpeak) {
       setMessages((prev) =>
         prev.map((m) => (m.id === assistantId ? { ...m, content: fullReply } : m)),
@@ -561,60 +602,32 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
     stopListening();
     stopSpeaking();
 
-    const words = fullReply.split(/(\s+)/); // preserves spacing & newlines!
-    const totalChars = Math.max(1, cleanForSpeech.length);
-    let boundaryFired = false;
-    let charIdx = 0;
+    const mySession = speechSessionRef.current;
+    activeRevealRef.current = { assistantId, fullReply };
 
-    // Clear bubble content initially so text reveals strictly WITH the voice
+    // Clear bubble initially so words reveal smoothly WITH the voice
     setMessages((prev) =>
       prev.map((m) => (m.id === assistantId ? { ...m, content: "" } : m)),
     );
 
+    const totalLen = Math.max(1, fullReply.length);
     const revealToRatio = (ratio: number) => {
-      const targetLen = Math.min(fullReply.length, Math.max(1, Math.ceil(fullReply.length * ratio)));
-      // Snap cleanly to word boundary so half-words don't flicker
+      if (speechSessionRef.current !== mySession) return;
+      const targetLen = Math.min(totalLen, Math.max(1, Math.ceil(totalLen * ratio)));
       let cut = targetLen;
-      while (cut < fullReply.length && !/\s/.test(fullReply[cut])) cut++;
+      while (cut < totalLen && !/\s/.test(fullReply[cut])) cut++;
       const partial = fullReply.slice(0, cut);
       setMessages((prev) =>
         prev.map((m) => (m.id === assistantId ? { ...m, content: partial } : m)),
       );
     };
 
-    const utter = new SpeechSynthesisUtterance(cleanForSpeech);
-    utter.lang = voiceLang === "auto" ? langToBcp47(detected) : voiceLang;
-    utter.rate = 1.0;
-
-    // Timed fallback cadence (~155 WPM matching utter.rate=1.0) when browser lacks `onboundary`
-    const wordStepCount = Math.max(1, fullReply.split(/\s+/).length);
-    let step = 0;
-    const msPerWord = Math.max(140, Math.min(340, Math.round((totalChars * 68) / wordStepCount)));
-    revealIntervalRef.current = window.setInterval(() => {
-      if (boundaryFired) return;
-      step += 1;
-      const ratio = Math.min(1, step / wordStepCount);
-      revealToRatio(ratio);
-      if (ratio >= 1 && revealIntervalRef.current) {
-        window.clearInterval(revealIntervalRef.current);
-        revealIntervalRef.current = null;
-      }
-    }, msPerWord);
-
-    utter.onboundary = (ev) => {
-      if (typeof ev.charIndex === "number" && ev.charIndex >= charIdx) {
-        boundaryFired = true;
-        charIdx = ev.charIndex;
-        const ratio = Math.min(1, (charIdx + 8) / totalChars);
-        revealToRatio(ratio);
-      }
-    };
-
-    let resumed = false;
-    const afterSpeech = () => {
-      if (resumed) return;
-      resumed = true;
-      setSpeaking(false);
+    const lang = voiceLangRef.current === "auto" ? langToBcp47(detected) : voiceLangRef.current;
+    let chunkIdx = 0;
+    let completed = false;
+    const finishAll = () => {
+      if (completed || speechSessionRef.current !== mySession) return;
+      completed = true;
       if (speakTimerRef.current) {
         window.clearTimeout(speakTimerRef.current);
         speakTimerRef.current = null;
@@ -623,33 +636,95 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
         window.clearInterval(revealIntervalRef.current);
         revealIntervalRef.current = null;
       }
-      // Guarantee full text is cleanly displayed once speech completes
-      setMessages((prev) =>
-        prev.map((m) => (m.id === assistantId ? { ...m, content: fullReply } : m)),
-      );
+      activeUtterRef.current = null;
+      flushActiveReveal();
+      setSpeaking(false);
       onRevealComplete?.();
       if (voiceEnabledRef.current) {
         setVoiceStatus("Your turn — listening...");
         window.setTimeout(() => {
-          if (voiceEnabledRef.current && !streamingRef.current) {
+          if (voiceEnabledRef.current && !streamingRef.current && speechSessionRef.current === mySession) {
             startListeningRef.current();
           }
-        }, 450);
+        }, 550);
       } else {
         setVoiceStatus(null);
       }
     };
 
-    utter.onstart = () => {
-      setSpeaking(true);
-      setVoiceStatus("Speaking in sync... (tap mic to interrupt)");
+    const speakNextChunk = () => {
+      if (completed || speechSessionRef.current !== mySession) return;
+      if (chunkIdx >= chunks.length) {
+        finishAll();
+        return;
+      }
+      const chunkText = chunks[chunkIdx];
+      const baseRatio = chunkIdx / chunks.length;
+      const spanRatio = 1 / chunks.length;
+
+      if (revealIntervalRef.current) {
+        window.clearInterval(revealIntervalRef.current);
+        revealIntervalRef.current = null;
+      }
+      if (speakTimerRef.current) {
+        window.clearTimeout(speakTimerRef.current);
+        speakTimerRef.current = null;
+      }
+
+      const utter = new SpeechSynthesisUtterance(chunkText);
+      utter.lang = lang;
+      utter.rate = 1.02;
+      activeUtterRef.current = utter;
+
+      // Smooth per-chunk timed reveal fallback (works identically on Telugu/Hindi/English voices!)
+      const chunkWords = Math.max(1, chunkText.split(/\s+/).length);
+      let wStep = 0;
+      let boundaryHit = false;
+      const msPerWord = Math.max(130, Math.min(310, Math.round((chunkText.length * 62) / chunkWords)));
+      revealIntervalRef.current = window.setInterval(() => {
+        if (boundaryHit || speechSessionRef.current !== mySession) return;
+        wStep += 1;
+        const frac = Math.min(1, wStep / chunkWords);
+        revealToRatio(baseRatio + spanRatio * frac);
+        if (frac >= 1 && revealIntervalRef.current) {
+          window.clearInterval(revealIntervalRef.current);
+          revealIntervalRef.current = null;
+        }
+      }, msPerWord);
+
+      utter.onboundary = (ev) => {
+        if (typeof ev.charIndex === "number" && speechSessionRef.current === mySession) {
+          boundaryHit = true;
+          const frac = Math.min(1, (ev.charIndex + 6) / Math.max(1, chunkText.length));
+          revealToRatio(baseRatio + spanRatio * frac);
+        }
+      };
+
+      let chunkDone = false;
+      const advance = () => {
+        if (chunkDone || speechSessionRef.current !== mySession) return;
+        chunkDone = true;
+        if (revealIntervalRef.current) {
+          window.clearInterval(revealIntervalRef.current);
+          revealIntervalRef.current = null;
+        }
+        revealToRatio(baseRatio + spanRatio);
+        chunkIdx += 1;
+        speakNextChunk();
+      };
+
+      utter.onstart = () => {
+        setSpeaking(true);
+        setVoiceStatus("Speaking in sync... (tap mic to interrupt)");
+      };
+      utter.onend = advance;
+      utter.onerror = advance;
+      const chunkTimeoutMs = Math.min(14000, Math.max(3200, chunkText.length * 85));
+      speakTimerRef.current = window.setTimeout(advance, chunkTimeoutMs);
+      window.speechSynthesis.speak(utter);
     };
-    utter.onend = afterSpeech;
-    utter.onerror = afterSpeech;
-    const estMs = Math.min(28000, Math.max(4000, cleanForSpeech.length * 80));
-    speakTimerRef.current = window.setTimeout(afterSpeech, estMs);
-    window.speechSynthesis.speak(utter);
-    void words;
+
+    speakNextChunk();
   };
 
   const toggleVoiceInput = () => {
@@ -828,16 +903,28 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
   });
 
   const renderMarkdownLite = (text: string) => {
-    const parts = text.split(/(\*\*[^*]+\*\*)/g);
-    return parts.map((p, i) =>
-      p.startsWith("**") && p.endsWith("**") ? (
-        <strong key={i} className="font-extrabold">
-          {p.slice(2, -2)}
-        </strong>
-      ) : (
-        <span key={i}>{p}</span>
-      ),
-    );
+    const normalized = text.replace(/^\s*\*\s+/gm, "• ");
+    const parts = normalized.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+    return parts.map((p, i) => {
+      if (p.startsWith("**") && p.endsWith("**")) {
+        return (
+          <strong key={i} className="font-extrabold">
+            {p.slice(2, -2)}
+          </strong>
+        );
+      }
+      if (p.startsWith("`") && p.endsWith("`")) {
+        return (
+          <code
+            key={i}
+            className="px-1.5 py-0.5 rounded bg-orange-100/80 text-[#C2410C] font-mono text-[12px] font-bold"
+          >
+            {p.slice(1, -1)}
+          </code>
+        );
+      }
+      return <span key={i}>{p}</span>;
+    });
   };
 
   const chatCard = (
@@ -849,23 +936,25 @@ export const GeniePage: React.FC<GeniePageProps> = ({ embedded = false, onClose 
       }
     >
       {/* Chat Header */}
-      <div className="px-4 sm:px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-2 bg-gradient-to-r from-orange-50/70 to-white shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-br from-[#FC8019] to-[#E05300] text-white flex items-center justify-center shadow shrink-0">
+      <div className="px-3.5 sm:px-5 py-3 border-b border-gray-100 flex items-center justify-between gap-2 bg-gradient-to-r from-orange-50/70 to-white shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-gradient-to-br from-[#FC8019] to-[#E05300] text-white flex items-center justify-center shadow shrink-0">
             <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <h1 className="font-extrabold text-sm sm:text-base text-[#02060C] leading-none truncate">
+            <h1 className="font-extrabold text-[13px] sm:text-base text-[#02060C] leading-none truncate">
               Twiggy Genie AI
             </h1>
-            <p className="text-[10px] sm:text-[11px] text-gray-500 mt-0.5 flex items-center gap-1 truncate">
-              <ShieldCheck className="w-3 h-3 text-[#1BA672] shrink-0" />
-              MCP tools • Voice + Hinglish
-            </p>
+            {!embedded && (
+              <p className="text-[11px] text-gray-500 mt-0.5 flex items-center gap-1 truncate">
+                <ShieldCheck className="w-3 h-3 text-[#1BA672] shrink-0" />
+                MCP tools • EN / తెలుగు / हिंदी
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+        <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
           {!embedded && (
             <button
               onClick={async () => {
